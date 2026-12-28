@@ -94,7 +94,8 @@ class Consumer:
     async def __call__(self, message: AbstractIncomingMessage) -> None:
         async with self._busy:
             request_id = message.headers.get("request_id")
-            request_id_var.set(str(request_id) if request_id else uuid.uuid4().hex)
+            # Without a request (demo data, recovery) the message id links the attempts.
+            request_id_var.set(str(request_id or message.message_id or uuid.uuid4().hex))
             try:
                 await self._process(message)
             except AMQPError as exc:

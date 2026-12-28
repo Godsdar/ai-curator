@@ -1,41 +1,9 @@
-import { afterEach, expect, test } from "bun:test";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { expect, test } from "bun:test";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { User } from "../src/api.ts";
 import { App } from "../src/app.tsx";
-
-const ADMIN: User = {
-  id: "1", email: "admin@demo.example", full_name: "Демо Администратор", role: "admin",
-  is_active: true, is_demo: true, created_at: "2026-12-28T00:00:00Z",
-};
-
-type Handler = (body: unknown, query: URLSearchParams) => [status: number, body?: unknown];
-const realFetch = globalThis.fetch;
-let requests: string[] = [];
-
-/** Fake server: answers only the listed requests. */
-function serve(handlers: Record<string, Handler>) {
-  globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
-    const [path, query] = url.split("?");
-    const key = `${init.method} ${path}`;
-    requests.push(key);
-    const handler = handlers[key];
-    if (!handler) throw new Error(`Unexpected request ${key}`);
-    // The server reads the body only when the header says that it is JSON.
-    const isJson = new Headers(init.headers).get("Content-Type") === "application/json";
-    const [status, body] = handler(isJson ? JSON.parse(String(init.body)) : undefined, new URLSearchParams(query));
-    return new Response(body === undefined ? null : JSON.stringify(body), { status });
-  }) as unknown as typeof fetch;
-}
-
-const guest: Handler = () => [401, { error: { code: "not_authenticated", message: "Войдите в систему" } }];
-
-afterEach(() => {
-  cleanup();
-  requests = [];
-  globalThis.fetch = realFetch;
-  window.history.replaceState(null, "", "/");
-});
+import { ADMIN, at, guest, type Handler, requests, serve, STUDENT } from "./server.ts";
 
 test("a sign-in error is shown, then the right password opens the page", async () => {
   serve({
@@ -65,18 +33,18 @@ test("a server failure does not look like being signed out", async () => {
   expect(screen.queryAllByLabelText("Пароль").length).toBe(0);
 });
 
-for (const [role, home] of [["student", "/courses"], ["teacher", "/teaching"]] as const) {
+for (const role of ["student", "teacher"] as const) {
   test(`a ${role} has no way to the users page`, async () => {
-    window.history.replaceState(null, "", "/users");
-    serve({ "GET /api/auth/me": () => [200, { ...ADMIN, role }] });
+    at("/users");
+    serve({ "GET /api/auth/me": () => [200, { ...ADMIN, role }], "GET /api/courses": () => [200, { items: [] }] });
     render(<App />);
     await screen.findByRole("heading", { name: "Мои курсы" });
-    expect(window.location.pathname).toBe(home);
+    expect(window.location.pathname).toBe("/courses");
     expect(screen.queryAllByRole("link", { name: "Пользователи" }).length).toBe(0);
   });
 }
 
-const STUDENT: User = { ...ADMIN, id: "2", email: "student@demo.example", full_name: "Демо Ученик", role: "student" };
+const noCourses: Handler = () => [200, { items: [] }];
 const list = (...items: User[]): Handler => () => [200, { items, total: items.length }];
 
 test("a refused block is shown in the row of that person", async () => {
@@ -144,9 +112,9 @@ test("an expired session asks to sign in again and keeps the unfinished form", a
   serve({
     "GET /api/auth/me": () => [200, ADMIN],
     "GET /api/admin/users": list(ADMIN),
-    "POST /api/admin/users": (body) => {
+    "POST /api/admin/users": () => {
       expired = true;
-      return guest(body, new URLSearchParams());
+      return [401, { error: { code: "not_authenticated", message: "Войдите в систему" } }];
     },
     "POST /api/auth/login": () => [200, ADMIN],
   });
@@ -224,7 +192,7 @@ test("losing the administrator role closes the users page", async () => {
   render(<App />);
   await userEvent.setup().click(await screen.findByRole("button", { name: "Заблокировать: Демо Ученик" }));
   await screen.findByRole("heading", { name: "Мои курсы" });
-  expect(window.location.pathname).toBe("/teaching");
+  expect(window.location.pathname).toBe("/courses");
 });
 
 test("a taken address is shown at the field and the field gets the focus", async () => {
@@ -271,14 +239,14 @@ test("the list recovers after a failed page and the counter matches the rows", a
 });
 
 test("a failed sign-out is visible", async () => {
-  serve({ "GET /api/auth/me": () => [200, STUDENT], "POST /api/auth/logout": () => [502] });
+  serve({ "GET /api/auth/me": () => [200, STUDENT], "GET /api/courses": noCourses, "POST /api/auth/logout": () => [502] });
   render(<App />);
   await userEvent.setup().click(await screen.findByRole("button", { name: "Выйти" }));
   expect((await screen.findByRole("alert")).textContent).toContain("Выйти не удалось");
 });
 
 test("signing out closes the session on the server", async () => {
-  serve({ "GET /api/auth/me": () => [200, STUDENT], "POST /api/auth/logout": () => [204] });
+  serve({ "GET /api/auth/me": () => [200, STUDENT], "GET /api/courses": noCourses, "POST /api/auth/logout": () => [204] });
   render(<App />);
   await userEvent.setup().click(await screen.findByRole("button", { name: "Выйти" }));
   await screen.findByRole("heading", { name: "Вход в школу" });

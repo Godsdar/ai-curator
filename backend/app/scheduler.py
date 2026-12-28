@@ -10,6 +10,7 @@ from datetime import timedelta
 import aio_pika
 from sqlalchemy import delete, func, select
 
+import app.models  # noqa: F401  see the comment there
 from app.core.config import MessagingSettings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
@@ -80,15 +81,22 @@ async def main() -> None:
         await declare(channel, PROCESS_MATERIAL, RetryPolicy())
         logger.info("publishing events")
         cleaned = float("-inf")
+        waiting = False
         while not stop.is_set():
             try:
                 await publish_pending(sessions, lambda event: publish(channel, event))
                 if time.monotonic() - cleaned > HOUSEKEEPING_SECONDS:
                     await housekeeping(sessions)
                     cleaned = time.monotonic()
+                if waiting:
+                    logger.info("events are published again")
+                waiting = False
             except Exception as exc:
                 # The database or the broker is down. Events stay in the table until it is back.
-                logger.error("events are waiting", extra={"reason": type(exc).__name__})
+                # One line for the whole outage, not one a second.
+                if not waiting:
+                    logger.error("events are waiting", extra={"reason": type(exc).__name__})
+                waiting = True
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), POLL_SECONDS)
     await engine.dispose()

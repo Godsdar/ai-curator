@@ -1,26 +1,38 @@
-import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
+import type { ComponentType } from "react";
+import { BrowserRouter, Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import type { Role } from "./api.ts";
 import { AuthProvider, useAction, useAuth } from "./auth.tsx";
-import { HomePage } from "./pages/home.tsx";
+import { CoursePage } from "./pages/course.tsx";
+import { CoursesPage } from "./pages/courses.tsx";
+import { LessonPage } from "./pages/lesson.tsx";
 import { LoginPage } from "./pages/login.tsx";
 import { UsersPage } from "./pages/users.tsx";
 import { ROLE_NAMES } from "./ui.tsx";
 
-const HOME: Record<Role, { path: string; name: string }> = {
-  student: { path: "/courses", name: "Мои курсы" },
-  teacher: { path: "/teaching", name: "Мои курсы" },
-  admin: { path: "/users", name: "Пользователи" },
+// The first section is the start page.
+const SECTIONS: Record<Role, { path: string; name: string }[]> = {
+  student: [{ path: "/courses", name: "Мои курсы" }],
+  teacher: [{ path: "/courses", name: "Мои курсы" }],
+  admin: [{ path: "/users", name: "Пользователи" }, { path: "/courses", name: "Курсы" }],
 };
+
+/** A page about one object. Another address gives a new page, so nothing is left from the old one. */
+function ById({ page: Page }: { page: ComponentType<{ id: string }> }) {
+  const { id = "" } = useParams();
+  return <Page key={id} id={id} />;
+}
 
 function Shell() {
   const { user, logout } = useAuth();
   const { busy, error, run } = useAction();
-  const home = HOME[user.role];
+  const sections = SECTIONS[user.role];
   return (
     <div className="sheet">
       <header className="margin">
         <p className="brand">Куратор</p>
-        <nav aria-label="Разделы"><NavLink to={home.path}>{home.name}</NavLink></nav>
+        <nav aria-label="Разделы">
+          {sections.map(({ path, name }) => <NavLink key={path} to={path}>{name}</NavLink>)}
+        </nav>
         <div className="who">
           <p>{user.full_name}</p>
           <p className="note">{ROLE_NAMES[user.role]}</p>
@@ -32,10 +44,11 @@ function Shell() {
       <main className="page">
         {/* Pages depend on the role only for convenience. The server checks permissions. */}
         <Routes>
-          {user.role === "student" && <Route path="/courses" element={<HomePage role="student" />} />}
-          {user.role === "teacher" && <Route path="/teaching" element={<HomePage role="teacher" />} />}
+          <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/courses/:id" element={<ById page={CoursePage} />} />
+          <Route path="/lessons/:id" element={<ById page={LessonPage} />} />
           {user.role === "admin" && <Route path="/users" element={<UsersPage />} />}
-          <Route path="*" element={<Navigate to={home.path} replace />} />
+          <Route path="*" element={<Navigate to={sections[0]!.path} replace />} />
         </Routes>
       </main>
     </div>

@@ -1,5 +1,7 @@
 import json
 import logging
+import subprocess
+import sys
 
 import httpx
 import pytest
@@ -9,7 +11,7 @@ from sqlalchemy import text
 
 from app import cli
 from app.core.config import Settings
-from app.core.db import create_engine
+from app.core.db import Base, create_engine
 from app.core.logging import JsonFormatter
 from app.core.middleware import RequestContextMiddleware
 from app.main import create_app
@@ -127,3 +129,17 @@ def test_mistyped_administrator_password_is_refused(
     monkeypatch.setattr("sys.argv", argv)
     with pytest.raises(SystemExit, match="do not match"):
         cli.main()
+
+
+@pytest.mark.parametrize("module", ["main", "worker", "scheduler", "cli"])
+def test_every_process_knows_all_tables(module: str) -> None:
+    """The tests import everything, so only a separate process shows a missing import."""
+    code = (
+        f"import app.{module}, app.core.db as db\n"
+        "tables = db.Base.metadata.sorted_tables\n"
+        "assert all(key.column is not None for t in tables for key in t.foreign_keys)\n"
+        "print(*sorted(t.name for t in tables))"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)  # noqa: S603
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.split() == sorted(Base.metadata.tables)

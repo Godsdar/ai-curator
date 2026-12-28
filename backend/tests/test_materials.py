@@ -265,6 +265,17 @@ async def test_missing_file_is_a_permanent_error(app: FastAPI, mine: Class) -> N
         assert await db.scalar(select(Material.error_code)) == "file_missing"
 
 
+async def test_unavailable_disk_is_a_temporary_error(settings: Settings) -> None:
+    # A folder instead of a file: opening it fails in the same way as a broken disk.
+    path = settings.storage_dir / "folder"
+    path.mkdir()
+    try:
+        with pytest.raises(IsADirectoryError):
+            await processing.extract_in_subprocess(path, Kind.MARKDOWN, 20)
+    finally:
+        path.rmdir()
+
+
 async def test_stuck_tasks_are_found(app: FastAPI, mine: Class, db: AsyncSession) -> None:
     sessions = app.state.session_factory
     limits = {"processing": timedelta(minutes=30), "queued": timedelta(hours=1)}

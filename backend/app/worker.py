@@ -8,6 +8,7 @@ import uuid
 import aio_pika
 from aio_pika.abc import AbstractRobustConnection
 
+import app.models  # noqa: F401  see the comment there
 from app.core.config import MessagingSettings, Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging

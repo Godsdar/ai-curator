@@ -127,8 +127,11 @@ async def recover_stuck(
 
 
 async def extract_in_subprocess(path: Path, kind: Kind, seconds: int) -> list[Block]:
-    if not await asyncio.to_thread(path.exists):
-        raise ExtractError("file_missing")
+    try:
+        await asyncio.to_thread(_open, path)
+    except FileNotFoundError:
+        raise ExtractError("file_missing") from None
+    # Any other error means trouble with the disk, not with the file, so it is worth a retry.
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -162,6 +165,11 @@ async def extract_in_subprocess(path: Path, kind: Kind, seconds: int) -> list[Bl
             logger.warning("the reader has failed", extra={"reason": reason})
         raise ExtractError(result["error"])
     return [Block(**block) for block in result["blocks"]]
+
+
+def _open(path: Path) -> None:
+    with path.open("rb") as file:
+        file.read(1)
 
 
 async def _lock(db: AsyncSession, material_id: uuid.UUID) -> Material | None:

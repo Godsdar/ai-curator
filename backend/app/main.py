@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from redis.asyncio import Redis
 
+import app.models  # noqa: F401  see the comment there
 from app import health
 from app.auth.router import router as auth_router
 from app.core.config import Settings, get_settings
