@@ -80,8 +80,8 @@ Rule: domain modules never import adapters directly, only interfaces. An import 
 
 1. The API checks the size (up to 20 MB), the type by content, and the teacher's rights to the course.
 2. The file is saved to disk. A `materials` record with the `queued` status and an `outbox` row appear in one transaction (D2).
-3. `scheduler` publishes the event. `worker` extracts the text, splits it by headings and paragraphs, computes the vectors, and in one transaction replaces the chunks and sets `ready`.
-4. A temporary error (network, Ollama unavailable) is retried with a growing delay. A permanent one (broken file, no text) goes straight to `failed` with a reason.
+3. `scheduler` publishes the event. `worker` extracts the text in a separate process (D27), splits it by headings and paragraphs, and in one transaction replaces the chunks and sets `ready`. Vectors are added in stage 3 (D30).
+4. A temporary error (disk, database, later Ollama) is retried with a growing delay. A permanent one (broken file, no text) goes straight to `failed` with a reason.
 
 Delivering the event again is safe: the chunks of a material are replaced as a whole.
 
@@ -177,9 +177,9 @@ erDiagram
 |---|---|---|
 | `users` | email, password_hash, full_name, role (`student`, `teacher`, `admin`), is_active, is_demo | email is unique, ignoring case |
 | `sessions` | user_id, token_hash, expires_at, revoked_at | token_hash is unique |
-| `courses` | title, slug, description, is_published, index_version, is_demo | slug is unique |
+| `courses` | title, description, is_published, is_demo; index_version from stage 3 | |
 | `course_teachers` | course_id, user_id | composite key |
-| `enrollments` | course_id, user_id, status | composite key |
+| `enrollments` | course_id, user_id | composite key |
 | `lessons` | course_id, position, title, body_md, is_published | (course_id, position) is unique |
 | `lesson_progress` | user_id, lesson_id, completed_at | composite key |
 
@@ -187,8 +187,8 @@ erDiagram
 
 | Table | Main fields | Constraints |
 |---|---|---|
-| `materials` | course_id, lesson_id, uploaded_by, original_name, mime, size_bytes, sha256, storage_key, status (`queued`, `processing`, `ready`, `failed`), error_code, processed_at | (lesson_id, sha256) is unique: the same file cannot be uploaded twice |
-| `chunks` | material_id, course_id, lesson_id, ordinal, text, heading_path, page_from, page_to, embedding `vector(1024)`, embedding_model, tsv | (material_id, ordinal) is unique; GIN on tsv; index on course_id |
+| `materials` | course_id, lesson_id, uploaded_by, original_name, kind (`pdf`, `docx`, `markdown`), size_bytes, sha256, storage_key, status (`queued`, `processing`, `ready`, `failed`), error_code, status_changed_at | (lesson_id, sha256) is unique: the same file cannot be uploaded twice |
+| `chunks` | material_id, course_id, lesson_id, ordinal, text, heading_path, page_from, page_to; from stage 3 embedding `vector(1024)`, embedding_model, tsv | (material_id, ordinal) is unique; GIN on tsv; index on course_id |
 
 `course_id` is repeated in `chunks` on purpose: every search is filtered by course, and the filter must not depend on a join. A composite foreign key makes it impossible to point at another course.
 
@@ -223,8 +223,8 @@ After the first submission the criteria of an assignment cannot be changed: othe
 | `telegram_links` | user_id, chat_id, linked_at | both fields are unique |
 | `telegram_link_tokens` | token_hash, user_id, expires_at, used_at | |
 | `notifications` | user_id, kind, dedupe_key, payload, scheduled_at, status, sent_at | dedupe_key is unique |
-| `outbox` | topic, payload, published_at | partial index on unpublished rows |
-| `processed_events` | consumer, event_id | composite key, protects against processing twice |
+| `outbox` | topic, payload, request_id, published_at | partial index on unpublished rows |
+| `processed_events` | consumer, event_id | composite key, protects against processing twice; stage 6 (D28) |
 | `llm_calls` | purpose, provider, model, prompt_version, input_tokens, output_tokens, cost_usd, ttft_ms, latency_ms, status | request texts are not stored here |
 | `app_settings` | key, value, updated_by, updated_at | non-secret settings only |
 
@@ -243,8 +243,10 @@ The prefix is `/api`. S: student, T: teacher of the course, A: administrator. So
 | `POST /courses`, `PATCH /courses/{id}` | A | 2 |
 | `PUT, DELETE /courses/{id}/teachers/{user_id}` | A | 2 |
 | `PUT, DELETE /courses/{id}/students/{user_id}` | A | 2 |
+| `GET /courses/{id}/people` | A | 2 |
 | `POST /courses/{id}/lessons`, `PATCH /lessons/{id}` | T, A | 2 |
-| `GET /lessons/{id}`, `PUT /lessons/{id}/progress` | S | 2 |
+| `GET /lessons/{id}` | S, T, A: own only | 2 |
+| `PUT /lessons/{id}/progress` | S | 2 |
 | `POST /lessons/{id}/materials` (responds 202), `GET /lessons/{id}/materials` | T, A | 2 |
 | `GET /materials/{id}`, `POST /materials/{id}/retry`, `DELETE /materials/{id}` | T, A | 2 |
 | `GET, POST /courses/{id}/threads`, `GET /threads/{id}` | S: own only | 3 |
@@ -355,7 +357,7 @@ The last column matches the upper load estimate from section 1. During developme
 ## 12. What the machine check showed
 
 - Docker 29, Compose 2.40, uv, Bun 1.3, Python 3.12, git and gh are installed.
-- Ollama runs on port 11434, and `gemma4:12b-it-qat` is already downloaded. Vectors will need `bge-m3` (1.2 GB), to be downloaded in stage 2.
+- Ollama runs on port 11434, and `gemma4:12b-it-qat` is already downloaded. Vectors will need `bge-m3` (1.2 GB), to be downloaded in stage 3 after approval (D30).
 - Port 3000 is taken by another process, so Grafana will get 3001. Other containers on the machine are left alone.
 - 44 GB of disk space is free.
 
