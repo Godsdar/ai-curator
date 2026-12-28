@@ -1,51 +1,51 @@
-# ИИ-куратор онлайн-школы
+# AI Curator for an Online School
 
-Учебный проект для портфолио. Система отвечает ученикам по материалам курса со ссылками на источник, готовит черновик проверки домашних работ и передаёт сложное преподавателю.
+A portfolio project. The system answers students' questions from the course materials and links to the source, drafts homework reviews for a teacher to approve, and hands anything difficult over to a person.
 
-**Сейчас готов этап 1 из 8:** запуск, миграции, вход, роли, управление пользователями. Ответов ИИ, курсов и домашних работ ещё нет. Что и когда появится: [план](docs/plan.md). Почему сделано именно так: [журнал решений](docs/decisions.md).
+**Stage 1 of 8 is done:** startup, migrations, sign-in, roles and user management. There are no AI answers, courses or homework yet. See the [plan](docs/plan.md) for what comes next and the [decision log](docs/decisions.md) for the reasoning behind each choice. Both documents and the interface are in Russian.
 
-## Запуск
+## Getting started
 
-Нужны Docker с Compose, make и Python 3.
-
-```bash
-make env    # создаёт .env со случайными паролями
-make up     # собирает и запускает, первый раз несколько минут
-make demo   # создаёт вымышленных пользователей
-```
-
-Сайт: http://localhost:8080. Демопользователи: `admin@demo.example`, `teacher@demo.example`, `student@demo.example`. Общий пароль лежит в `.env`, в переменной `DEMO_PASSWORD`.
-
-Настоящий администратор создаётся командой, пароль она спросит:
+You need Docker with Compose, make and Python 3.
 
 ```bash
-docker compose exec api python -m app.cli create-admin --email you@example.com --name "Имя"
+make env    # creates .env with random passwords
+make up     # builds and starts everything, takes a few minutes the first time
+make demo   # creates fictional users
 ```
 
-## Разработка
+Open http://localhost:8080. The demo users are `admin@demo.example`, `teacher@demo.example` and `student@demo.example`. They share one password, stored in `.env` as `DEMO_PASSWORD`.
 
-Нужны [uv](https://docs.astral.sh/uv/) и [Bun](https://bun.sh).
+To create a real administrator, run this command. It asks for the password:
 
 ```bash
-make check                    # линтеры, типы, тесты, сборка: то же, что в CI
-python3 scripts/smoke.py      # проверка запущенного стенда снаружи
+docker compose exec api python -m app.cli create-admin --email you@example.com --name "Your Name"
 ```
 
-Тесты сами поднимают PostgreSQL и Redis в контейнерах, запущенный стенд им не нужен.
+## Development
 
-## Состав
+You need [uv](https://docs.astral.sh/uv/) and [Bun](https://bun.sh).
 
-| Папка | Что внутри |
+```bash
+make check                    # linters, types, tests and build
+python3 scripts/smoke.py      # checks the running stack from the outside
+```
+
+The tests start their own PostgreSQL and Redis containers, so the stack does not have to be running.
+
+## Structure
+
+| Folder | Contents |
 |---|---|
 | `backend/` | FastAPI, SQLAlchemy, Alembic |
-| `frontend/` | React и TypeScript, сборка на Bun |
-| `infra/` | Настройки Nginx |
-| `scripts/` | Создание `.env`, проверка стенда |
-| `docs/` | План и решения |
+| `frontend/` | React and TypeScript, built with Bun |
+| `infra/` | Nginx configuration |
+| `scripts/` | `.env` generator and stack check |
+| `docs/` | Plan and decisions (in Russian) |
 
-## Известные ограничения
+## Known limitations
 
-- Пока только HTTP и только с этого компьютера. HTTPS появится на этапе 7.
-- Сбросить пароль сам пользователь не может, новый пароль задаёт администратор.
-- Если Redis недоступен, вход работает, но подбор пароля не ограничен.
-- Приложение подключается к PostgreSQL владельцем базы, отдельной роли с меньшими правами нет.
+- HTTP only, and only from the same computer. HTTPS comes in stage 7.
+- Users cannot reset their own password. An administrator sets a new one.
+- If Redis is down, sign-in still works, but password guessing is not limited.
+- The application connects to PostgreSQL as the database owner. There is no separate role with fewer privileges.
