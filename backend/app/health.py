@@ -1,0 +1,35 @@
+"""Проверки состояния. live: процесс жив. ready: можно принимать запросы."""
+
+import logging
+
+from fastapi import APIRouter, Request, Response
+from redis.exceptions import RedisError
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.core.db import Db
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/health", tags=["Состояние"])
+
+
+@router.get("/live")
+async def live() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@router.get("/ready")
+async def ready(request: Request, response: Response, db: Db) -> dict[str, str]:
+    checks = {"postgres": "ok", "redis": "ok"}
+    try:
+        await db.execute(text("SELECT 1"))
+    except (SQLAlchemyError, OSError):
+        logger.exception("PostgreSQL недоступен")
+        checks["postgres"] = "error"
+        response.status_code = 503
+    try:
+        await request.app.state.redis.ping()
+    except RedisError:
+        # Redis только ускоряет работу, поэтому его сбой не снимает готовность.
+        checks["redis"] = "error"
+    return checks

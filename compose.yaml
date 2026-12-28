@@ -1,0 +1,84 @@
+name: ai-curator
+
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:?нет .env, выполните make env}
+  APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+  APP_DATABASE_URL: postgresql+asyncpg://curator:${POSTGRES_PASSWORD:?}@postgres:5432/curator
+  APP_REDIS_URL: redis://redis:6379/0
+  APP_ALLOWED_ORIGINS: '["${PUBLIC_ORIGIN:?}"]'
+  APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-true}
+
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg18
+    environment:
+      POSTGRES_USER: curator
+      POSTGRES_DB: curator
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      # С версии 18 образ хранит данные в подкаталоге, поэтому монтируется каталог выше.
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # -h: во время первичной настройки сервер слушает только сокет и ещё не готов.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "curator"]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.12.2
+    # Только кэш: на диск не пишем, при нехватке памяти вытесняем давно не нужное.
+    command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  migrate:
+    build: ./backend
+    image: ai-curator-backend
+    environment: *backend-env
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    image: ai-curator-backend
+    pull_policy: never
+    environment: *backend-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/health/ready')"]
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    image: ai-curator-web
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Запускается только явно: make demo.
+  demo:
+    profiles: [demo]
+    image: ai-curator-backend
+    pull_policy: never
+    environment:
+      <<: *backend-env
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    command: ["python", "-m", "app.cli", "seed-demo"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  postgres:
