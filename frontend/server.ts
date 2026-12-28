@@ -1,5 +1,5 @@
-// Сервер разработки: отдаёт страницу и передаёт /api в backend.
-// Один адрес для страницы и API нужен, чтобы cookie и проверка Origin работали как в production.
+// Development server: serves the page and forwards /api to the backend.
+// The page and the API share one address so that cookies and the Origin check work as in production.
 import { FONTS } from "./fonts.ts";
 import index from "./index.html";
 
@@ -18,4 +18,4 @@ const server = Bun.serve({
   },
 });
 
-console.log(`Интерфейс: ${server.url}`);
+console.log(`Interface: ${server.url}`);

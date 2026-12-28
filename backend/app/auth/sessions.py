@@ -1,4 +1,4 @@
-"""Создание, поиск и отзыв сессий."""
+"""Creating, finding and revoking sessions."""
 
 import hashlib
 import secrets
@@ -13,7 +13,7 @@ from app.users.models import User
 
 
 def _hash(token: str) -> bytes:
-    # Достаточно SHA-256: токен случайный (256 бит), подбирать его по хэшу бессмысленно.
+    # SHA-256 is enough: the token is random (256 bits), so guessing it from the hash is hopeless.
     return hashlib.sha256(token.encode()).digest()
 
 

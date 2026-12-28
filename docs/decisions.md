@@ -1,183 +1,183 @@
-# Журнал решений
+# Decision log
 
-Формат: решение, варианты, почему выбрано, чем плохо. Все записи от 28.12.2026 (этап 0) предварительные. Если проверка на указанном этапе покажет другое, запись не стирается: ниже добавляется новая.
+Format: decision, options, why it was chosen, what is bad about it. All entries dated 28 December 2026 (stage 0) are preliminary. If the check at the stated stage shows otherwise, the entry is not erased: a new one is added below.
 
-## Р1. Один код, несколько процессов
+## D1. One codebase, several processes
 
-- **Решение.** Модульный монолит: один пакет и образ, отдельные процессы `api`, `worker`, `scheduler`, `bot`.
-- **Варианты.** Микросервисы; один процесс с фоновыми задачами FastAPI.
-- **Почему.** Нагрузка около 0,1 запроса в секунду не оправдывает микросервисы. Фоновые задачи FastAPI живут в памяти и теряются при перезапуске.
-- **Чем плохо.** Общая база связывает модули, границы держатся на дисциплине и тесте импортов.
+- **Decision.** A modular monolith: one package and one image, with separate `api`, `worker`, `scheduler` and `bot` processes.
+- **Options.** Microservices; one process with FastAPI background tasks.
+- **Why.** A load of about 0.1 requests per second does not justify microservices. FastAPI background tasks live in memory and are lost on restart.
+- **Downsides.** The shared database ties the modules together, and the boundaries rest on discipline and an import test.
 
-## Р2. События через таблицу outbox
+## D2. Events go through an outbox table
 
-- **Решение.** Событие пишется в PostgreSQL в той же транзакции, что и данные. `scheduler` публикует его в RabbitMQ с подтверждением от брокера.
-- **Варианты.** Публиковать прямо из обработчика запроса.
-- **Почему.** База и брокер не имеют общей транзакции. Если процесс упадёт между записью и публикацией, файл навсегда останется «в очереди».
-- **Чем плохо.** Лишняя таблица и небольшая задержка. Событие может уйти дважды, поэтому обработчики обязаны быть идемпотентными.
-- **Проверка.** Этап 2: убить процесс между записью и публикацией.
+- **Decision.** The event is written to PostgreSQL in the same transaction as the data. `scheduler` publishes it to RabbitMQ with confirmation from the broker.
+- **Options.** Publish directly from the request handler.
+- **Why.** The database and the broker have no shared transaction. If the process crashes between saving and publishing, the file stays "queued" forever.
+- **Downsides.** An extra table and a small delay. An event may be sent twice, so handlers must be idempotent.
+- **Check.** Stage 2: kill the process between saving and publishing.
 
-## Р3. Встроенные отложенные повторы RabbitMQ
+## D3. RabbitMQ's built-in delayed retries
 
-- **Решение.** RabbitMQ 4.4, quorum-очереди, `x-delayed-retry-type=failed`, предел доставок 5, затем dead-letter очередь.
-- **Варианты.** Классическая схема «очередь ожидания с TTL»; плагин отложенных сообщений; Celery.
-- **Почему.** С версии 4.3 задержка встроена, документация рекомендует её вместо схемы с TTL. Celery скрыл бы ровно то, что мне нужно уметь объяснить.
-- **Чем плохо.** Привязка к версии 4.3 и новее. Задержка растёт линейно, не экспоненциально.
-- **Ловушка.** По таблице из заметок к выпуску `basic.nack` не увеличивает счётчик неудач, а `basic.reject` увеличивает. С `nack` предел доставок не сработает, и битое сообщение будет ходить по кругу.
-- **Проверка.** Этап 2: тест на настоящем брокере, что сообщение попадает в dead-letter очередь.
+- **Decision.** RabbitMQ 4.4, quorum queues, `x-delayed-retry-type=failed`, a delivery limit of 5, then the dead-letter queue.
+- **Options.** The classic "waiting queue with a TTL"; the delayed message plugin; Celery.
+- **Why.** The delay has been built in since version 4.3, and the documentation recommends it over the TTL scheme. Celery would hide exactly what I need to be able to explain.
+- **Downsides.** Tied to version 4.3 and later. The delay grows linearly, not exponentially.
+- **Trap.** According to the table in the release notes, `basic.nack` does not increase the failure counter, while `basic.reject` does. With `nack` the delivery limit never triggers and a broken message goes round in circles.
+- **Check.** Stage 2: a test on a real broker that the message reaches the dead-letter queue.
 
-## Р4. Сессия в cookie, а не JWT
+## D4. A session in a cookie, not a JWT
 
-- **Решение.** Случайный токен в cookie `HttpOnly`, `Secure`, `SameSite=Lax`. В базе только его хэш. Для изменяющих запросов проверяется `Origin`.
-- **Варианты.** JWT в `localStorage`; пара access и refresh токенов.
-- **Почему.** Сессию можно отозвать сразу, например при блокировке ученика. Скрипт на странице не прочитает cookie. Клиент один, преимущества JWT не нужны.
-- **Чем плохо.** Запрос к базе на каждое обращение. Нужна защита от CSRF.
+- **Decision.** A random token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. The database holds only its hash. `Origin` is checked for requests that change data.
+- **Options.** A JWT in `localStorage`; a pair of access and refresh tokens.
+- **Why.** A session can be revoked at once, for example when a student is blocked. A script on the page cannot read the cookie. There is one client, so the advantages of a JWT are not needed.
+- **Downsides.** A database query on every request. Protection against CSRF is needed.
 
-## Р5. Права в запросе к базе, чужое возвращает 404
+## D5. Permissions in the database query, someone else's object returns 404
 
-- **Решение.** Функции доступа к данным принимают текущего пользователя и сразу ограничивают выборку.
-- **Варианты.** Проверять роль на входе маршрута; Row Level Security в PostgreSQL.
-- **Почему.** Проверки роли мало: ученик имеет право открыть работу, но не чужую. RLS надёжнее, но требует передавать пользователя в каждое соединение пула и усложняет отладку.
-- **Чем плохо.** Новый запрос можно написать в обход. Страхует тест, который сверяет список маршрутов с таблицей прав.
+- **Decision.** Data access functions take the current user and limit the selection from the start.
+- **Options.** Check the role at the route; Row Level Security in PostgreSQL.
+- **Why.** Checking the role is not enough: a student may open a submission, but not someone else's. RLS is more reliable but requires passing the user into every pooled connection and makes debugging harder.
+- **Downsides.** A new query can be written that bypasses this. The safety net is a test that compares the list of routes with the permission table.
 
-## Р6. Гибридный поиск, точный перебор вместо векторного индекса
+## D6. Hybrid search, exact scan instead of a vector index
 
-- **Решение.** Векторный поиск и полнотекстовый (`russian`) независимо дают по 20 фрагментов, списки объединяются по местам (Reciprocal Rank Fusion). Индекс HNSW на старте не создаём.
-- **Варианты.** Только векторы; взвешенная сумма оценок; HNSW сразу; отдельная векторная база.
-- **Почему.** Векторы понимают перефразировку, полнотекст ловит точные термины вроде `LEFT JOIN`. Оценки двух поисков в разных шкалах, а места сравнимы. В одном курсе тысячи фрагментов, а не миллионы: точный перебор внутри курса не пропускает ближайшие фрагменты, а приближённый индекс может.
-- **Чем плохо.** Время растёт линейно с размером курса. Объединение по местам теряет силу совпадения, поэтому порог отказа берём по косинусной близости.
-- **Проверка.** Этап 3: замер на 10 000 фрагментов. HNSW добавим, если поиск займёт больше 100 мс.
+- **Decision.** Vector search and full-text search (`russian`) each return 20 chunks independently, and the lists are merged by rank (Reciprocal Rank Fusion). No HNSW index at the start.
+- **Options.** Vectors only; a weighted sum of scores; HNSW from the start; a separate vector database.
+- **Why.** Vectors understand paraphrasing, full-text search catches exact terms such as `LEFT JOIN`. The two searches score on different scales, but ranks are comparable. A course has thousands of chunks, not millions: an exact scan within a course never misses the nearest chunks, while an approximate index can.
+- **Downsides.** Time grows linearly with the size of the course. Merging by rank loses the strength of a match, so the refusal threshold uses cosine similarity.
+- **Check.** Stage 3: a measurement on 10,000 chunks. HNSW is added if a search takes longer than 100 ms.
 
-## Р7. Векторы всегда считает локальная модель
+## D7. A local model always computes the vectors
 
-- **Решение.** `bge-m3` через Ollama независимо от того, какая модель отвечает.
-- **Варианты.** Векторы от внешнего провайдера; своя модель векторов для каждого провайдера.
-- **Почему.** Векторы разных моделей несравнимы: смена модели требует пересчёта всех материалов. Так переключение чата остаётся мгновенным, а сравнение моделей честным, потому что поиск у них одинаковый. У Anthropic собственной модели векторов нет.
-- **Чем плохо.** Ollama нужна даже с внешним API, в том числе на VPS. Качество на русском проверим, а не примем на веру.
-- **Проверка.** Этап 2: размерность 1024. Этап 5: попадание в первые пять.
+- **Decision.** `bge-m3` through Ollama, whichever model writes the answers.
+- **Options.** Vectors from the external provider; a separate vector model for each provider.
+- **Why.** Vectors from different models cannot be compared: changing the model means recomputing all materials. This way switching the chat model stays instant, and comparing models stays fair because the search is the same for both. Anthropic has no vector model of its own.
+- **Downsides.** Ollama is needed even with the external API, including on the VPS. Quality in Russian will be measured, not taken on trust.
+- **Check.** Stage 2: 1024 dimensions. Stage 5: the chunk is in the top five.
 
-## Р8. Ссылки маркерами [1], а не встроенными цитатами API
+## D8. Citations as [1] markers, not the API's built-in citations
 
-- **Решение.** Обе модели получают пронумерованные фрагменты и ставят маркеры. Сервер принимает только номера, которые сам передал.
-- **Варианты.** Встроенные цитаты Claude.
-- **Почему.** У Ollama нет аналога, пришлось бы держать два пути с разными ошибками. Один формат даёт один разборщик, один набор тестов и сопоставимое сравнение.
-- **Чем плохо.** Теряем гарантию API, что ссылка указывает на существующий текст, и проверяем это сами. Верный номер ещё не значит, что фрагмент подтверждает фразу: это измеряет только набор оценки.
+- **Decision.** Both models get numbered chunks and place markers. The server accepts only the numbers it sent.
+- **Options.** Claude's built-in citations.
+- **Why.** Ollama has no equivalent, so we would have to keep two paths with different errors. One format means one parser, one set of tests and a comparable measurement.
+- **Downsides.** We lose the API's guarantee that a citation points to existing text and check this ourselves. A valid number does not mean the chunk supports the sentence: only the evaluation set measures that.
 
-## Р9. Три причины отказа
+## D9. Three reasons to refuse
 
-- **Решение.** Отказ, если близость лучшего фрагмента ниже порога, если модель вернула условный знак «нет ответа» или если в готовом ответе нет действительных ссылок.
-- **Варианты.** Только просьба в промпте; только порог.
-- **Почему.** Порог дешёвый, но грубый: похожая тема ещё не ответ. Модель точнее, но иногда ошибается. Третья проверка не зависит от модели.
-- **Чем плохо.** Будут ложные отказы. Третья проверка срабатывает в конце потока, и часть текста ученик уже видел.
+- **Decision.** Refuse if the best chunk's similarity is below the threshold, if the model returned the agreed "no answer" sign, or if the finished answer has no valid citations.
+- **Options.** Only an instruction in the prompt; only a threshold.
+- **Why.** The threshold is cheap but crude: a similar topic is not yet an answer. The model is more precise but sometimes wrong. The third check does not depend on the model.
+- **Downsides.** There will be false refusals. The third check happens at the end of the stream, when the student has already seen part of the text.
 
-## Р10. Модель предлагает баллы, код считает
+## D10. The model suggests scores, the code does the maths
 
-- **Решение.** Ответ по JSON-схеме. Код проверяет критерии, диапазон и цитату, складывает итог. Черновик и решение преподавателя лежат в разных таблицах.
-- **Варианты.** Одна запись с перезаписью; итог от модели.
-- **Почему.** Схема гарантирует форму, но не смысл. Перезапись уничтожила бы данные для оценки качества.
-- **Чем плохо.** Дословная проверка отклонит цитату с исправленной опечаткой. Такая цитата не удаляется, а помечается для преподавателя.
+- **Decision.** The response follows a JSON schema. The code checks the criteria, the range and the quote, and adds up the total. The draft and the teacher's decision are in different tables.
+- **Options.** One record that gets overwritten; a total from the model.
+- **Why.** A schema guarantees the form, not the meaning. Overwriting would destroy the data needed for quality evaluation.
+- **Downsides.** A word-for-word check rejects a quote in which a typo was corrected. Such a quote is not deleted but marked for the teacher.
 
-## Р11. Обезличивание по известным именам
+## D11. De-identification by known names
 
-- **Решение.** Перед внешним API почта, телефоны и ники заменяются по шаблонам, имена пользователей школы заменяются по списку из базы во всех падежах. В ответе метки меняются обратно.
-- **Варианты.** Модель распознавания имён (NER); просьба к LLM не запоминать данные.
-- **Почему.** NER заменил бы и Пушкина в сочинении, и Кодда в уроке про базы данных. Нам важны имена учеников, а их мы знаем.
-- **Чем плохо.** Имя постороннего человека останется. Фамилия, совпавшая с обычным словом, даст лишнюю замену.
-- **Дополнительно.** Claude Opus 5.6 требует хранения данных на стороне Anthropic 30 дней. Для настоящей школы это надо согласовать.
+- **Decision.** Before the external API, emails, phones and usernames are replaced by pattern, and the names of the school's users are replaced from a list in the database, in all grammatical cases. The placeholders are swapped back in the response.
+- **Options.** A named entity recognition (NER) model; asking the LLM not to remember the data.
+- **Why.** NER would also replace Pushkin in an essay and Codd in a lesson about databases. The names that matter are the students', and we know them.
+- **Downsides.** The name of an outsider stays. A surname that matches an ordinary word causes an unnecessary replacement.
+- **Also.** Claude Opus 5.6 requires Anthropic to retain data for 30 days. A real school would have to agree to this.
 
-## Р12. Защита от дублей в CRM
+## D12. Protection against duplicates in the CRM
 
-- **Решение.** Три уровня: ключ идемпотентности от формы, одна открытая заявка на курс и email, поиск сделки по `originId` перед созданием под блокировкой строки.
-- **Варианты.** Только локальная отметка «отправлено».
-- **Почему.** Битрикс24 мог создать сделку, а ответ потерялся. Локальная отметка об этом не знает. В документации не описана уникальность `originId`, полагаться на неё нельзя.
-- **Чем плохо.** Лишний запрос. Если сделка появляется в поиске с задержкой, узкое окно для дубля остаётся.
-- **Проверка.** Этап 6: имитация создаёт сделку и обрывает ответ.
+- **Decision.** Three levels: an idempotency key from the form, one open application per course and email, and a search for a deal by `originId` before creating one, under a row lock.
+- **Options.** Only a local "sent" mark.
+- **Why.** Bitrix24 may have created the deal while the response was lost. A local mark knows nothing about that. The documentation does not say that `originId` is unique, so we cannot rely on it.
+- **Downsides.** An extra request. If a deal appears in search with a delay, a narrow window for a duplicate remains.
+- **Check.** Stage 6: the mock creates a deal and drops the response.
 
-## Р13. Напоминания хранит база, а не брокер
+## D13. The database stores reminders, not the broker
 
-- **Решение.** Раз в минуту `scheduler` выбирает наступившие напоминания из PostgreSQL.
-- **Варианты.** Отложенные сообщения RabbitMQ 4.4; отдельный планировщик.
-- **Почему.** Срок сдачи могут перенести. Строку в базе можно изменить, отправленное в брокер сообщение нельзя.
-- **Чем плохо.** Точность до минуты и постоянный лёгкий опрос.
+- **Decision.** Once a minute `scheduler` picks the reminders that are due from PostgreSQL.
+- **Options.** Delayed messages in RabbitMQ 4.4; a separate scheduler service.
+- **Why.** A deadline may be moved. A row in the database can be changed, a message already sent to the broker cannot.
+- **Downsides.** Accurate to a minute, with constant light polling.
 
-## Р14. Файлы на диске за интерфейсом
+## D14. Files on disk behind an interface
 
-- **Решение.** Общий том Docker для `api` и `worker`.
-- **Варианты.** MinIO или S3; хранить в PostgreSQL.
-- **Почему.** Сервер один, объектного хранилища в стеке нет. Файлы в базе раздувают резервные копии.
-- **Чем плохо.** На двух серверах не заработает, том надо копировать отдельно от базы.
+- **Decision.** A Docker volume shared by `api` and `worker`.
+- **Options.** MinIO or S3; storing files in PostgreSQL.
+- **Why.** There is one server and no object storage in the stack. Files in the database bloat the backups.
+- **Downsides.** It will not work on two servers, and the volume has to be backed up separately from the database.
 
-## Р15. Ollama на хосте, а не в контейнере
+## D15. Ollama on the host, not in a container
 
-- **Решение.** Контейнеры обращаются к `host.docker.internal:11434`. На VPS Ollama запускается в Compose отдельным профилем только для векторов.
-- **Варианты.** Ollama в Compose везде.
-- **Почему.** Docker на macOS не даёт контейнеру доступ к видеоядру, модель работала бы на процессоре.
-- **Чем плохо.** Запуск на Mac требует установленной Ollama, это шаг вне `docker compose up`.
+- **Decision.** Containers call `host.docker.internal:11434`. On the VPS Ollama runs in Compose in a separate profile, only for vectors.
+- **Options.** Ollama in Compose everywhere.
+- **Why.** Docker on macOS gives containers no access to the GPU, so the model would run on the CPU.
+- **Downsides.** Running on a Mac requires Ollama to be installed, a step outside `docker compose up`.
 
-## Р16. Что добавлено сверх списка в ТЗ
+## D16. What was added beyond the required stack
 
-Новых сервисов нет, только библиотеки:
+No new services, only libraries and tools:
 
-| Библиотека | Какую задачу решает |
+| Library | What it solves |
 |---|---|
-| uv | Точные версии зависимостей Python |
-| asyncpg, redis, aio-pika | Асинхронные клиенты PostgreSQL, Redis, RabbitMQ |
-| argon2-cffi | Хэширование паролей |
-| pypdf, python-docx, markdown-it-py | Извлечение текста. PyMuPDF быстрее, но лицензия AGPL |
-| pymorphy3 | Падежи имён для обезличивания |
-| anthropic, httpx | Внешний LLM и остальные HTTP-запросы |
-| prometheus-client | Метрики |
-| testcontainers | PostgreSQL и RabbitMQ в тестах |
-| React Router | Адреса страниц |
-| email-validator | Проверка формата почты |
-| happy-dom, Testing Library | Тесты интерфейса в `bun test` |
-| Golos Text, Literata | Шрифты с кириллицей, лежат в проекте: без запросов к Google |
-| gitleaks (только CI) | Поиск случайно добавленных ключей |
+| uv | Exact versions of Python dependencies |
+| asyncpg, redis, aio-pika | Async clients for PostgreSQL, Redis and RabbitMQ |
+| argon2-cffi | Password hashing |
+| pypdf, python-docx, markdown-it-py | Text extraction. PyMuPDF is faster but has an AGPL licence |
+| pymorphy3 | Grammatical cases of names for de-identification |
+| anthropic, httpx | The external LLM and other HTTP requests |
+| prometheus-client | Metrics |
+| testcontainers | PostgreSQL and RabbitMQ in tests |
+| React Router | Page addresses |
+| email-validator | Email format check |
+| happy-dom, Testing Library | Interface tests in `bun test` |
+| Golos Text, Literata | Fonts with Cyrillic, kept in the project: no requests to Google |
+| gitleaks (CI only) | Finds keys added by accident |
 
-Сборка фронтенда на Bun без Vite. Чем плохо: готовых примеров меньше.
+The frontend is built with Bun, without Vite. The downside: fewer ready-made examples.
 
-## Р17. Что именно кэширует Redis
+## D17. What exactly Redis caches
 
-- **Решение.** Векторы вопросов, готовые ответы на дословно одинаковый первый вопрос в курсе и счётчики для ограничения частоты. Ключ ответа включает курс, версию материалов, модель и версию промпта.
-- **Варианты.** Кэшировать ответы на похожие вопросы; не использовать Redis.
-- **Почему.** Повторяющиеся вопросы есть в самой задаче. Версия материалов в ключе не даёт показать устаревший ответ. Похожие вопросы не кэшируем: «чем отличается A от B» и «чем отличается B от C» близки, а ответы разные.
-- **Чем плохо.** Дословных повторов может оказаться мало, тогда пользы почти нет. Долю попаданий покажет метрика.
-- **При сбое.** Без Redis система работает: кэш пропускается, ограничение частоты временно не действует. Дневной лимит стоимости считается по PostgreSQL и остаётся.
+- **Decision.** Question vectors, finished answers to an identical first question in a course, and rate-limit counters. The answer key includes the course, the version of the materials, the model and the prompt version.
+- **Options.** Cache answers to similar questions; do without Redis.
+- **Why.** Repeated questions are part of the problem itself. The version of the materials in the key prevents showing an outdated answer. Similar questions are not cached: "how does A differ from B" and "how does B differ from C" are close, but the answers differ.
+- **Downsides.** There may be few exact repeats, and then it helps very little. A metric will show the hit rate.
+- **On failure.** The system works without Redis: the cache is skipped and rate limits are temporarily off. The daily cost limit is counted in PostgreSQL and stays.
 
-# Этап 1 (28.12.2026)
+# Stage 1 (28 December 2026)
 
-## Р18. RabbitMQ появится на этапе 2, а не в каркасе
+## D18. RabbitMQ arrives in stage 2, not in the skeleton
 
-- **Решение.** В Compose сейчас PostgreSQL, Redis, `api`, Nginx и одноразовый контейнер миграций.
-- **Варианты.** Сразу поднять весь список из ТЗ.
-- **Почему.** Очередью пока никто не пользуется. Сервис без кода занимает память и создаёт видимость готовности.
-- **Чем плохо.** Состав Compose изменится, это надо помнить при сравнении этапов.
+- **Decision.** For now Compose has PostgreSQL, Redis, `api`, Nginx and a one-off migration container.
+- **Options.** Start everything on the required list at once.
+- **Why.** Nothing uses the queue yet. A service without code takes memory and makes things look more finished than they are.
+- **Downsides.** The set of Compose services will change, which matters when comparing stages.
 
-## Р19. Попытка входа считается до проверки пароля
+## D19. A sign-in attempt is counted before the password check
 
-- **Решение.** Счётчик увеличивается первым действием, удачный вход его возвращает. Два ключа: «почта + IP» (5 за 15 минут) и «IP» (30).
-- **Варианты.** Прочитать счётчик, проверить пароль, при неудаче увеличить. Так было в первой версии.
-- **Почему.** В первой версии сто одновременных запросов видели ноль и проходили все. Тест шлёт 20 параллельных запросов: проверку пароля проходят ровно 5.
-- **Почему не по одной почте.** Тогда любой закрыл бы вход чужому человеку, вводя неверный пароль.
-- **Чем плохо.** Подбор с тысяч разных IP это не остановит. При отказе Redis ограничения нет.
+- **Decision.** The counter goes up first, and a successful sign-in takes it back. There are two keys: "email + IP" (5 per 15 minutes) and "IP" (30).
+- **Options.** Read the counter, check the password, increase on failure. The first version worked this way.
+- **Why.** In the first version a hundred simultaneous requests all saw zero and all got through. The test sends 20 parallel requests: exactly 5 reach the password check.
+- **Why not by email alone.** Then anyone could lock another person out by entering a wrong password.
+- **Downsides.** It does not stop guessing from thousands of different IPs. If Redis fails, there is no limit.
 
-## Р20. Последний администратор защищён блокировкой строк
+## D20. Row locks protect the last administrator
 
-- **Решение.** Перед снятием прав блокируются строки всех активных администраторов, в одном порядке, и только потом они пересчитываются.
-- **Варианты.** Обычная проверка `count > 1`; уровень изоляции SERIALIZABLE.
-- **Почему.** Два администратора, одновременно разжаловавшие друг друга, оба увидели бы «нас двое». Одинаковый порядок блокировки исключает взаимную блокировку.
-- **Чем плохо.** Лишний запрос. SERIALIZABLE защитил бы шире, но потребовал бы повторять транзакции во всём коде.
+- **Decision.** Before rights are taken away, the rows of all active administrators are locked in the same order, and only then counted.
+- **Options.** A plain `count > 1` check; the SERIALIZABLE isolation level.
+- **Why.** Two administrators demoting each other at the same moment would both see "there are two of us". Locking in the same order rules out a deadlock.
+- **Downsides.** An extra query. SERIALIZABLE would protect more broadly, but transactions would have to be retried throughout the code.
 
-## Р21. Тесты на настоящих PostgreSQL и Redis
+## D21. Tests on real PostgreSQL and Redis
 
-- **Решение.** Контейнеры на время прогона, схема из миграций, перед каждым тестом таблицы очищаются.
-- **Варианты.** SQLite в памяти; общая транзакция с откатом.
-- **Почему.** SQLite не знает `FOR UPDATE` и `lower()` в уникальном индексе так, как PostgreSQL. Откат общей транзакции спрятал бы ошибки одновременных запросов: им нужны настоящие коммиты.
-- **Чем плохо.** Нужен Docker, прогон около 9 секунд вместо долей секунды.
+- **Decision.** Containers for the duration of the run, the schema from migrations, tables cleared before each test.
+- **Options.** SQLite in memory; a shared transaction with a rollback.
+- **Why.** SQLite does not handle `FOR UPDATE` and `lower()` in a unique index the way PostgreSQL does. Rolling back a shared transaction would hide errors in simultaneous requests: they need real commits.
+- **Downsides.** Docker is required, and a run takes about 9 seconds instead of a fraction of a second.
 
-## Р22. Роль хранится текстом с проверкой, а не типом ENUM
+## D22. The role is stored as text with a check, not as an ENUM
 
-- **Решение.** `VARCHAR` и `CHECK` со списком ролей.
-- **Варианты.** Тип ENUM в PostgreSQL; отдельная таблица ролей.
-- **Почему.** Удалить значение из ENUM нельзя, а откат миграции должен работать. Таблица ролей имеет смысл, когда права настраивают, а у нас их три и они в коде.
-- **Чем плохо.** Смена списка пересоздаёт ограничение и проверяет всю таблицу.
+- **Decision.** `VARCHAR` and a `CHECK` with the list of roles.
+- **Options.** A PostgreSQL ENUM type; a separate table of roles.
+- **Why.** A value cannot be removed from an ENUM, and rolling back a migration has to work. A table of roles makes sense when permissions are configurable, but we have three roles and they are in the code.
+- **Downsides.** Changing the list recreates the constraint and checks the whole table.

@@ -1,4 +1,4 @@
-"""Тесты идут на настоящих PostgreSQL и Redis в контейнерах, со схемой из миграций."""
+"""Tests run on real PostgreSQL and Redis in containers, with the schema from migrations."""
 
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -23,8 +23,8 @@ from app.users.models import Role, User
 from app.users.schemas import UserCreate
 from app.users.service import create_user
 
-# Путь сокета внутри виртуальной машины Docker. Без этого testcontainers с Colima пытается
-# смонтировать путь с Mac, которого там нет. В Linux и Docker Desktop путь такой же.
+# Socket path inside the Docker virtual machine. Without it testcontainers on Colima tries
+# to mount a path from the Mac that is not there. On Linux and Docker Desktop it is the same.
 os.environ.setdefault("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
 
 BACKEND = Path(__file__).parent.parent
@@ -82,10 +82,10 @@ async def running_app(settings: Settings) -> AsyncIterator[FastAPI]:
 
 @pytest.fixture
 async def app(running_app: FastAPI) -> FastAPI:
-    """Приложение с пустыми базой и кэшем.
+    """The application with an empty database and cache.
 
-    Очищаем таблицы, а не откатываем общую транзакцию: обработчики делают настоящий
-    commit, и тесты на одновременные запросы проверяют настоящие блокировки.
+    Tables are cleared instead of rolling back a shared transaction: handlers really
+    commit, and tests for simultaneous requests check real locks.
     """
     tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
     async with running_app.state.session_factory() as db:

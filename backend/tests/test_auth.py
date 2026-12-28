@@ -67,7 +67,7 @@ async def test_logout_revokes_session_on_server(login: Login, make_user: MakeUse
     token = client.cookies["session"]
 
     assert (await client.post("/api/auth/logout")).status_code == 204
-    # Возвращаем украденный cookie: выход должен действовать и против него.
+    # Bring back the stolen cookie: signing out must work against it too.
     client.cookies.set("session", token, domain="school.example", path="/api")
     assert (await client.get("/api/auth/me")).status_code == 401
 
@@ -104,7 +104,7 @@ async def test_account_limit(
     assert blocked.status_code == 429
     assert 0 < int(blocked.headers["retry-after"]) <= settings.login_window_seconds
 
-    # С другого адреса хозяин аккаунта входит: чужие попытки его не блокируют.
+    # The owner signs in from another address: someone else's attempts do not lock them out.
     other = make_client(ip="203.0.113.99")
     assert (await attempt(other, "student@demo.example", PASSWORD)).status_code == 200
 

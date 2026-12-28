@@ -1,4 +1,4 @@
-"""Пользователи и сессии
+"""Users and sessions
 
 Revision ID: 0001
 Revises:

@@ -38,7 +38,7 @@ export class ApiError extends Error {
 }
 
 async function toError(response: Response): Promise<ApiError> {
-  // Nginx при сбое backend отвечает HTML, поэтому тело может быть не JSON.
+  // When the backend is down, Nginx answers with HTML, so the body may not be JSON.
   const body = (await response.json().catch(() => ({}))) as ErrorBody;
   const fields = Object.fromEntries((body.error?.fields ?? []).map((f) => [f.field, f.message]));
   return new ApiError(

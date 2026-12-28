@@ -1,12 +1,12 @@
-"""Хэширование паролей (Argon2id)."""
+"""Password hashing (Argon2id)."""
 
 from anyio import to_thread
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 _hasher = PasswordHasher()
-# Проверяется, когда пользователя нет: иначе по времени ответа видно, какие адреса существуют.
-_DUMMY_HASH = _hasher.hash("такого пользователя нет")
+# Checked when there is no such user: otherwise response time reveals which addresses exist.
+_DUMMY_HASH = _hasher.hash("no such user")
 
 
 def _verify(stored: str, password: str) -> bool:
@@ -17,7 +17,7 @@ def _verify(stored: str, password: str) -> bool:
 
 
 async def hash_password(password: str) -> str:
-    # Argon2 намеренно медленный. В основном потоке он остановил бы все остальные запросы.
+    # Argon2 is slow on purpose. In the main thread it would block every other request.
     return await to_thread.run_sync(_hasher.hash, password)
 
 

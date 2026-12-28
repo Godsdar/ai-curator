@@ -1,4 +1,4 @@
-"""Запуск миграций. Адрес базы берётся из тех же настроек, что и у приложения."""
+"""Runs migrations. The database address comes from the same settings as the application's."""
 
 import asyncio
 
@@ -6,7 +6,7 @@ from alembic import context
 from sqlalchemy import Connection
 
 import app.auth.models
-import app.users.models  # noqa: F401  модели должны быть загружены в Base.metadata
+import app.users.models  # noqa: F401  models must be loaded into Base.metadata
 from app.core.config import get_settings
 from app.core.db import Base, create_engine
 

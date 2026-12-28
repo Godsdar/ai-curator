@@ -1,4 +1,4 @@
-"""Проверки состояния. live: процесс жив. ready: можно принимать запросы."""
+"""Health checks. live: the process is running. ready: it can take requests."""
 
 import logging
 
@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.db import Db
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/health", tags=["Состояние"])
+router = APIRouter(prefix="/api/health", tags=["Health"])
 
 
 @router.get("/live")
@@ -24,12 +24,12 @@ async def ready(request: Request, response: Response, db: Db) -> dict[str, str]:
     try:
         await db.execute(text("SELECT 1"))
     except (SQLAlchemyError, OSError):
-        logger.exception("PostgreSQL недоступен")
+        logger.exception("PostgreSQL is unavailable")
         checks["postgres"] = "error"
         response.status_code = 503
     try:
         await request.app.state.redis.ping()
     except RedisError:
-        # Redis только ускоряет работу, поэтому его сбой не снимает готовность.
+        # Redis only speeds things up, so its failure does not make the service unready.
         checks["redis"] = "error"
     return checks

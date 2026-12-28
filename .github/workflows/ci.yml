@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 
-# Новый коммит в той же ветке отменяет проверку предыдущего.
+# A new commit to the same branch cancels the run for the previous one.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -29,7 +29,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      # PostgreSQL и Redis тесты поднимают сами, в контейнерах.
+      # The tests start PostgreSQL and Redis themselves, in containers.
       - run: uv run pytest -q
 
   frontend:
@@ -48,7 +48,7 @@ jobs:
       - run: bun test
       - run: bun run build
 
-  # Запуск с нуля: образы, миграции, вход и права через Nginx.
+  # A start from scratch: images, migrations, sign-in and permissions through Nginx.
   stack:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

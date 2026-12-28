@@ -1,4 +1,4 @@
-"""Команды администратора: python -m app.cli create-admin | seed-demo."""
+"""Administrator commands: python -m app.cli create-admin | seed-demo."""
 
 import argparse
 import asyncio
@@ -18,7 +18,7 @@ from app.users.models import Role, User
 from app.users.schemas import UserCreate
 from app.users.service import create_user
 
-# Вымышленные люди. Домен .example зарезервирован для примеров, писем туда не доставить.
+# Fictional people. The .example domain is reserved for examples and receives no mail.
 DEMO_USERS = (
     ("admin@demo.example", "Демо Администратор", Role.ADMIN),
     ("teacher@demo.example", "Демо Преподаватель", Role.TEACHER),
@@ -28,7 +28,7 @@ DEMO_USERS = (
 
 
 async def seed_demo(db: AsyncSession, password: str) -> int:
-    """Создаёт недостающих демопользователей. Повторный запуск ничего не меняет."""
+    """Creates the missing demo users. Running it again changes nothing."""
     created = 0
     for email, name, role in DEMO_USERS:
         if await db.scalar(select(User.id).where(User.email == email)):
@@ -58,8 +58,8 @@ async def _run(settings: Settings, action: Callable[[AsyncSession], Awaitable[No
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("seed-demo", help="создать демопользователей (не для production)")
-    admin = commands.add_parser("create-admin", help="создать администратора")
+    commands.add_parser("seed-demo", help="create demo users (not for production)")
+    admin = commands.add_parser("create-admin", help="create an administrator")
     admin.add_argument("--email", required=True)
     admin.add_argument("--name", required=True)
     args = parser.parse_args()
@@ -67,20 +67,20 @@ def main() -> None:
 
     if args.command == "seed-demo":
         if settings.env == "prod":
-            sys.exit("В production демоданные не создаются")
+            sys.exit("Demo data is not created in production")
         password = os.environ.get("DEMO_PASSWORD", "")
         if not password:
-            sys.exit("Не задана переменная DEMO_PASSWORD")
+            sys.exit("The DEMO_PASSWORD variable is not set")
 
         async def action(db: AsyncSession) -> None:
-            print(f"Создано демопользователей: {await seed_demo(db, password)}")
+            print(f"Demo users created: {await seed_demo(db, password)}")
     else:
-        # Пароль спрашиваем, а не берём аргументом: аргументы видны в истории и списке процессов.
-        password = getpass.getpass("Пароль (не короче 12 символов): ")
+        # Ask for the password: arguments are visible in shell history and the process list.
+        password = getpass.getpass("Password (at least 12 characters): ")
 
         async def action(db: AsyncSession) -> None:
             await create_admin(db, args.email, args.name, password)
-            print("Администратор создан")
+            print("Administrator created")
 
     try:
         asyncio.run(_run(settings, action))

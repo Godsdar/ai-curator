@@ -68,7 +68,7 @@ async def test_block_and_password_change_end_sessions(login: Login, make_user: M
     victim = await login("student@demo.example")
     assert (await admin.patch(url, json={"is_active": False})).status_code == 200
     assert (await victim.get("/api/auth/me")).status_code == 401
-    # После разблокировки старый вход не оживает.
+    # Unblocking does not bring the old sign-in back to life.
     assert (await admin.patch(url, json={"is_active": True})).status_code == 200
     assert (await victim.get("/api/auth/me")).status_code == 401
 

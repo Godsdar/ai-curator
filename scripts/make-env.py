@@ -1,4 +1,4 @@
-"""Создаёт .env для локального запуска. Существующий файл не трогает."""
+"""Creates .env for local use. Leaves an existing file alone."""
 
 import os
 import re
@@ -20,13 +20,13 @@ text = (root / ".env.example").read_text(encoding="utf-8")
 for name, value in values.items():
     text, found = re.subn(rf"^{name}=.*$", f"{name}={value}", text, flags=re.MULTILINE)
     if found != 1:
-        sys.exit(f"В .env.example нет переменной {name}")
+        sys.exit(f"{name} is missing from .env.example")
 
 try:
-    # O_EXCL: файл создаётся, только если его нет. 0600: читать может только владелец.
+    # O_EXCL: the file is created only if it does not exist. 0600: only the owner can read it.
     descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 except FileExistsError:
-    sys.exit(".env уже есть, не меняю его")
+    sys.exit(".env already exists, leaving it as is")
 with os.fdopen(descriptor, "w", encoding="utf-8") as file:
     file.write(text)
-print("Создан .env. Пароль демопользователей: переменная DEMO_PASSWORD в этом файле")
+print("Created .env. The demo users' password is DEMO_PASSWORD in that file")

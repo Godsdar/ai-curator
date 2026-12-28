@@ -4,7 +4,7 @@ import { ApiError, api, type User } from "./api.ts";
 interface Auth {
   user: User;
   logout: () => Promise<void>;
-  /** Возвращает текст ошибки. Если сессия закончилась, открывает форму входа. */
+  /** Returns the error text. If the session has ended, opens the sign-in form. */
   explain: (error: unknown) => string;
 }
 
@@ -12,7 +12,7 @@ const AuthContext = createContext<Auth | null>(null);
 
 export function useAuth(): Auth {
   const auth = use(AuthContext);
-  if (!auth) throw new Error("useAuth вызван вне AuthProvider");
+  if (!auth) throw new Error("useAuth was called outside AuthProvider");
   return auth;
 }
 
@@ -36,7 +36,7 @@ export function AuthProvider({ children, login }: Props) {
       (user) => setState({ status: "ready", user }),
       (error: unknown) => {
         const isGuest = error instanceof ApiError && error.status === 401;
-        // Сбой сервера не равен «вы не вошли»: иначе человек зря вводил бы пароль.
+        // A server failure is not "you are signed out": people would retype the password for nothing.
         setState(isGuest ? { status: "guest" } : { status: "failed", message: String((error as Error).message) });
       },
     );

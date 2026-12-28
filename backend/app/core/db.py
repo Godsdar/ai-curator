@@ -1,4 +1,4 @@
-"""Подключение к PostgreSQL."""
+"""PostgreSQL connection."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -15,7 +15,7 @@ from sqlalchemy.orm import DeclarativeBase
 
 
 class Base(DeclarativeBase):
-    # Предсказуемые имена ограничений: без них Alembic не сможет их удалить в downgrade.
+    # Predictable constraint names: without them Alembic cannot drop constraints in downgrade.
     metadata = MetaData(
         naming_convention={
             "ix": "ix_%(table_name)s_%(column_0_N_name)s",
@@ -36,7 +36,7 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
 
 
 async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
-    """Сессия на один запрос. Коммит делает обработчик явно, иначе изменения откатятся."""
+    """One session per request. The handler commits explicitly, otherwise changes roll back."""
     factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
     async with factory() as session:
         yield session

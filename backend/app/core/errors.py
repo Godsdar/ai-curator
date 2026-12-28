@@ -1,4 +1,4 @@
-"""Единый вид ошибок: {"error": {"code": ..., "message": ...}}."""
+"""One shape for all errors: {"error": {"code": ..., "message": ...}}."""
 
 import logging
 from typing import Any
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class AppError(Exception):
-    """Ожидаемая ошибка, текст которой можно показать пользователю."""
+    """An expected error whose text can be shown to the user."""
 
     def __init__(
         self, status: int, code: str, message: str, headers: dict[str, str] | None = None
@@ -51,7 +51,7 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
-        # Стандартный ответ FastAPI содержит поле input, то есть вернул бы и введённый пароль.
+        # FastAPI's default response has an input field, so it would echo the password back.
         fields = [
             {"field": ".".join(str(p) for p in e["loc"][1:]), "message": e["msg"]}
             for e in exc.errors()

@@ -1,5 +1,5 @@
-// Шрифты отдаются отдельными файлами. Если импортировать их из CSS, Bun вошьёт все
-// начертания прямо в таблицу стилей, и страница не покажется, пока она не загрузится.
+// Fonts are served as separate files. If they are imported from CSS, Bun embeds every
+// face into the stylesheet, and the page stays blank until all of it has loaded.
 const from = (family: string, file: string) =>
   `${import.meta.dir}/node_modules/@fontsource-variable/${family}/files/${family}-${file}-wght-normal.woff2`;
 

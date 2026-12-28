@@ -15,13 +15,13 @@ from app.core.errors import AppError
 from app.users.models import User
 from app.users.schemas import UserOut
 
-router = APIRouter(prefix="/api/auth", tags=["Вход"])
+router = APIRouter(prefix="/api/auth", tags=["Sign-in"])
 
 
 class LoginIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Обычная строка: неверный формат адреса должен давать тот же ответ, что неверный пароль.
+    # A plain string: a malformed address must get the same answer as a wrong password.
     email: Annotated[str, Field(max_length=254)]
     password: Annotated[SecretStr, Field(max_length=128)]
 
@@ -57,7 +57,7 @@ async def login(
         user.password_hash if user else None, data.password.get_secret_value()
     )
     if user is None or not valid or not user.is_active:
-        # Причина не уточняется: иначе можно узнать, какие адреса зарегистрированы.
+        # The reason is not specified: otherwise anyone could learn which addresses exist.
         raise AppError(401, "bad_credentials", "Неверная почта или пароль")
 
     ttl = timedelta(hours=settings.session_ttl_hours)

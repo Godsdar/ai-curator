@@ -9,7 +9,7 @@ from app.users import service
 from app.users.models import Role
 from app.users.schemas import UserCreate, UserOut, UserPage, UserUpdate
 
-router = APIRouter(prefix="/api/admin/users", tags=["Пользователи"])
+router = APIRouter(prefix="/api/admin/users", tags=["Users"])
 
 
 @router.get("")

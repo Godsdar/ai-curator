@@ -8,7 +8,7 @@ from app.core.db import Base
 
 
 class Session(Base):
-    """Вход пользователя. Хранится хэш токена: утечка таблицы не даёт войти."""
+    """A user's sign-in. Only the token hash is stored, so a leaked table lets nobody in."""
 
     __tablename__ = "sessions"
 

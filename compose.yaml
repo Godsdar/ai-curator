@@ -1,7 +1,7 @@
 name: ai-curator
 
 x-backend-env: &backend-env
-  APP_ENV: ${APP_ENV:?нет .env, выполните make env}
+  APP_ENV: ${APP_ENV:?no .env file, run "make env"}
   APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
   APP_DATABASE_URL: postgresql+asyncpg://curator:${POSTGRES_PASSWORD:?}@postgres:5432/curator
   APP_REDIS_URL: redis://redis:6379/0
@@ -16,10 +16,10 @@ services:
       POSTGRES_DB: curator
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
     volumes:
-      # С версии 18 образ хранит данные в подкаталоге, поэтому монтируется каталог выше.
+      # Since version 18 the image keeps data in a subfolder, so the parent folder is mounted.
       - postgres:/var/lib/postgresql
     healthcheck:
-      # -h: во время первичной настройки сервер слушает только сокет и ещё не готов.
+      # -h: during first-time setup the server listens only on the socket and is not ready yet.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "curator"]
       interval: 2s
       retries: 30
@@ -27,7 +27,7 @@ services:
 
   redis:
     image: redis:8.12.2
-    # Только кэш: на диск не пишем, при нехватке памяти вытесняем давно не нужное.
+    # Cache only: nothing is written to disk, the least recently used keys go first.
     command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -68,7 +68,7 @@ services:
       api: { condition: service_healthy }
     restart: unless-stopped
 
-  # Запускается только явно: make demo.
+  # Starts only on request: make demo.
   demo:
     profiles: [demo]
     image: ai-curator-backend

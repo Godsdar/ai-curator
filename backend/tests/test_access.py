@@ -1,6 +1,6 @@
-"""Таблица прав: каждый маршрут × каждая роль.
+"""Permission table: every route × every role.
 
-Новый маршрут, не внесённый в таблицу, роняет тест. Так нельзя забыть решить, кому он открыт.
+A new route missing from the table fails the test, so nobody forgets to decide who may use it.
 """
 
 import uuid
@@ -35,7 +35,7 @@ def test_every_route_is_in_the_table(running_app: FastAPI) -> None:
     documented = {(method.upper(), path) for path, item in schema.items() for method in item}
     assert documented == set(ACCESS)
 
-    # Маршрут, скрытый из описания API, тоже не должен проскочить мимо таблицы.
+    # A route hidden from the API docs must not slip past the table either.
     declared = {
         (method, route.path)
         for router in ROUTERS
@@ -67,5 +67,5 @@ async def test_access(
     if who in ACCESS[method, path]:
         assert response.status_code not in {401, 403}, response.text
     else:
-        # Отказ должен прийти раньше проверки полей: пустое тело не превращает его в 422.
+        # The refusal must come before field validation: an empty body must not make it a 422.
         assert response.status_code == (401 if who == GUEST else 403), response.text

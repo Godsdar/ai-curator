@@ -5,7 +5,7 @@ from tests.conftest import alembic_config
 
 
 def test_migrations_go_up_down_up_and_match_models(postgres: PostgresContainer) -> None:
-    """Отдельная база: общая нужна остальным тестам."""
+    """A separate database: the other tests need the shared one."""
     host = f"{postgres.get_container_host_ip()}:{postgres.get_exposed_port(5432)}"
     credentials = f"{postgres.username}:{postgres.password}"
     code, _ = postgres.exec(["createdb", "-U", postgres.username, "migrations"])
@@ -33,5 +33,5 @@ def test_migrations_go_up_down_up_and_match_models(postgres: PostgresContainer) 
     command.downgrade(config, "base")
     assert tables() == {"alembic_version"}
     command.upgrade(config, "head")
-    # Падает, если модель изменили, а миграцию не написали.
+    # Fails when a model was changed without writing a migration.
     command.check(config)

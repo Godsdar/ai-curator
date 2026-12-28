@@ -1,25 +1,25 @@
 .PHONY: env up demo down logs check check-backend check-frontend
 
-# Создать .env со случайными паролями
+# Create .env with random passwords
 env:
 	@python3 scripts/make-env.py
 
-# Собрать и запустить
+# Build and start
 up:
 	docker compose up --build --wait
 
-# Создать демопользователей
+# Create demo users
 demo:
 	docker compose run demo
 
-# Остановить, данные сохраняются
+# Stop, data is kept
 down:
 	docker compose down
 
 logs:
 	docker compose logs --follow api
 
-# Те же проверки, что в CI
+# The same linters, types, tests and build as in CI
 check: check-backend check-frontend
 
 check-backend:

@@ -1,7 +1,7 @@
-"""Проверка запущенного стенда через Nginx, снаружи, как её видит браузер.
+"""Checks the running stack through Nginx, from the outside, as a browser sees it.
 
-Запуск после make up и make demo: python3 scripts/smoke.py
-Только стандартная библиотека, чтобы не зависеть от окружения backend.
+Run after "make up" and "make demo": python3 scripts/smoke.py
+Standard library only, so it does not depend on the backend environment.
 """
 
 import json
@@ -44,32 +44,32 @@ def check(name, actual, expected):
     global failed
     ok = actual == expected
     failed += not ok
-    print(f"{'ok  ' if ok else 'СБОЙ'} {name}" + ("" if ok else f": {actual!r}, ждали {expected!r}"))
+    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": {actual!r}, expected {expected!r}"))
 
 
-check("готовность", json.loads(call("GET", "/api/health/ready")[2]), {"postgres": "ok", "redis": "ok"})
+check("ready", json.loads(call("GET", "/api/health/ready")[2]), {"postgres": "ok", "redis": "ok"})
 
 for who, expected in (("student", 403), ("teacher", 403), ("admin", 200)):
     status, cookie = login(f"{who}@demo.example")
-    check(f"{who}: вход", status, 200)
-    check(f"{who}: список пользователей", call("GET", "/api/admin/users", Cookie=cookie)[0], expected)
+    check(f"{who}: sign-in", status, 200)
+    check(f"{who}: list of users", call("GET", "/api/admin/users", Cookie=cookie)[0], expected)
 
-check("гость: список пользователей", call("GET", "/api/admin/users")[0], 401)
-check("чужой сайт", call("POST", "/api/auth/logout", Origin="https://evil.example")[0], 403)
+check("guest: list of users", call("GET", "/api/admin/users")[0], 401)
+check("request from another site", call("POST", "/api/auth/logout", Origin="https://evil.example")[0], 403)
 
 status, headers, html = call("GET", "/users")
-check("страница по прямому адресу", status, 200)
-check("политика содержимого", "default-src 'self'" in (headers.get("Content-Security-Policy") or ""), True)
+check("page by direct address", status, 200)
+check("content security policy", "default-src 'self'" in (headers.get("Content-Security-Policy") or ""), True)
 script = re.search(r'src="([^"]+)"', html)
-check("скрипт кэшируется надолго", "immutable" in (call("GET", script[1])[1].get("Cache-Control") or ""), True)
-check("шрифт", call("GET", "/fonts/golos-cyrillic.woff2")[1].get("Content-Type"), "font/woff2")
+check("script is cached for long", "immutable" in (call("GET", script[1])[1].get("Cache-Control") or ""), True)
+check("font", call("GET", "/fonts/golos-cyrillic.woff2")[1].get("Content-Type"), "font/woff2")
 
-# Поддельный X-Forwarded-For не должен давать новую попытку.
-# Адрес каждый раз новый, чтобы повторный запуск не наткнулся на прошлый счётчик.
+# A forged X-Forwarded-For must not give an extra attempt.
+# A new address every time, so that a repeated run does not hit the previous counter.
 victim = f"nobody-{secrets.token_hex(4)}@demo.example"
 attempts = [
-    login(victim, "неверный пароль", X_Forwarded_For=f"10.0.0.{n}")[0] for n in range(6)
+    login(victim, "wrong password", X_Forwarded_For=f"10.0.0.{n}")[0] for n in range(6)
 ]
-check("подбор пароля остановлен", attempts, [401] * 5 + [429])
+check("password guessing is stopped", attempts, [401] * 5 + [429])
 
-sys.exit(f"Сбоев: {failed}" if failed else 0)
+sys.exit(f"Failures: {failed}" if failed else 0)

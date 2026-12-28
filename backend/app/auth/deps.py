@@ -1,4 +1,4 @@
-"""Кто выполняет запрос и что ему можно."""
+"""Who is making the request and what they are allowed to do."""
 
 from collections.abc import Awaitable, Callable
 from typing import Annotated

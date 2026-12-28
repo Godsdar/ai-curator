@@ -1,4 +1,4 @@
-"""Сборка приложения."""
+"""Application assembly."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -15,8 +15,8 @@ from app.core.logging import configure_logging
 from app.core.middleware import OriginCheckMiddleware, RequestContextMiddleware
 from app.users.router import router as users_router
 
-# Каждый роутер объявляет полный префикс /api/... сам: тогда шаблон пути в журнале
-# и метриках полный, без обращения к внутренним полям FastAPI.
+# Each router declares the full /api/... prefix itself: then the path template in logs
+# and metrics is complete, without reaching into FastAPI internals.
 ROUTERS = (health.router, auth_router, users_router)
 
 
@@ -34,10 +34,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await redis.aclose()
         await engine.dispose()
 
-    # Описание API в production закрыто: оно нужно только разработчику.
+    # The API docs are closed in production: only developers need them.
     show_docs = settings.env != "prod"
     app = FastAPI(
-        title="ИИ-куратор онлайн-школы",
+        title="AI Curator for an Online School",
         lifespan=lifespan,
         docs_url="/api/docs" if show_docs else None,
         openapi_url="/api/openapi.json" if show_docs else None,
@@ -46,7 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     install_error_handlers(app)
 
-    # Последний добавленный слой выполняется первым: отказ по Origin тоже попадёт в журнал.
+    # The layer added last runs first, so a rejection by Origin is logged too.
     app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.allowed_origins)
     app.add_middleware(RequestContextMiddleware)
 

@@ -1,4 +1,4 @@
-"""Пользователи и роли."""
+"""Users and roles."""
 
 import uuid
 from datetime import datetime
@@ -19,7 +19,7 @@ class Role(StrEnum):
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
-        # Уникальность без учёта регистра держит база, а не только код.
+        # The database guarantees case-insensitive uniqueness, not just the code.
         Index("uq_users_email_lower", text("lower(email)"), unique=True),
         CheckConstraint("email = lower(email)", name="email_lowercase"),
     )
@@ -28,7 +28,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254))
     password_hash: Mapped[str] = mapped_column(String(255))
     full_name: Mapped[str] = mapped_column(String(200))
-    # Текст с CHECK вместо типа ENUM: новое значение добавляется обычной миграцией.
+    # Text with CHECK instead of ENUM: a new value is added by an ordinary migration.
     role: Mapped[Role] = mapped_column(
         Enum(
             Role,

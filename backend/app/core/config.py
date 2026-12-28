@@ -1,4 +1,4 @@
-"""Настройки приложения. Источник один: переменные окружения."""
+"""Application settings. Environment variables are the only source."""
 
 from functools import lru_cache
 from typing import Literal
@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Поля без значения по умолчанию обязательны: без них приложение не запустится."""
+    """Fields without a default are required: the application will not start without them."""
 
     model_config = SettingsConfigDict(env_prefix="APP_", extra="ignore")
 
@@ -18,10 +18,10 @@ class Settings(BaseSettings):
     database_url: PostgresDsn
     redis_url: RedisDsn
 
-    # Адреса, с которых браузеру разрешены изменяющие запросы.
+    # Origins from which the browser may send requests that change data.
     allowed_origins: list[str]
 
-    # Небезопасное значение нужно включать явно, поэтому по умолчанию True.
+    # The unsafe value must be switched on explicitly, so the default is True.
     cookie_secure: bool = True
     session_ttl_hours: int = Field(default=24 * 14, ge=1)
 

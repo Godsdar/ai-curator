@@ -31,7 +31,7 @@ function Shell() {
         </div>
       </header>
       <main className="page">
-        {/* Набор страниц зависит от роли только ради удобства. Права проверяет сервер. */}
+        {/* Pages depend on the role only for convenience. The server checks permissions. */}
         <Routes>
           {user.role === "student" && <Route path="/courses" element={<HomePage role="student" />} />}
           {user.role === "teacher" && <Route path="/teaching" element={<HomePage role="teacher" />} />}

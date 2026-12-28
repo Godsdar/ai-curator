@@ -17,12 +17,12 @@ from app.users.models import Role
 
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 FullName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-# Верхняя граница нужна, чтобы огромным паролем нельзя было занять процессор.
+# The upper bound keeps a huge password from tying up the processor.
 NewPassword = Annotated[SecretStr, Field(min_length=12, max_length=128)]
 
 
 class UserOut(BaseModel):
-    """Поля, которые можно отдать наружу. password_hash здесь нет и быть не должно."""
+    """Fields that may leave the server. password_hash is not here and must never be."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -50,7 +50,7 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    """Меняются только переданные поля. Явный null запрещён: таких значений в базе нет."""
+    """Only the fields sent are changed. Explicit null is rejected: the database has none."""
 
     model_config = ConfigDict(extra="forbid")
 

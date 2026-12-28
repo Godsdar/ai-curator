@@ -1,7 +1,7 @@
-"""Ограничение неудачных попыток входа.
+"""Limits failed sign-in attempts.
 
-Два счётчика в Redis: «адрес почты + IP» и «IP». Счётчик только по почте позволил бы
-кому угодно закрыть вход чужому человеку, просто вводя неверный пароль.
+Two counters in Redis: "email + IP" and "IP". A counter by email alone would let
+anyone lock another person out just by entering a wrong password.
 """
 
 import hashlib
@@ -27,27 +27,27 @@ class LoginLimiter:
 
     @staticmethod
     def _keys(email: str, ip: str) -> tuple[str, str]:
-        # Почта в ключе хэшируется: Redis не должен хранить персональные данные.
+        # The email in the key is hashed: Redis must not hold personal data.
         account = hashlib.sha256(f"{email}|{ip}".encode()).hexdigest()
         return f"login:account:{account}", f"login:ip:{ip}"
 
     async def register_attempt(self, email: str, ip: str) -> None:
-        """Считает попытку ДО проверки пароля и отклоняет лишнюю.
+        """Counts the attempt BEFORE the password check and rejects the extra one.
 
-        Порядок важен. Если сначала читать счётчик, а увеличивать после проверки пароля,
-        сотня одновременных запросов увидит ноль и пройдёт вся.
+        The order matters. If the counter is read first and increased after the check,
+        a hundred simultaneous requests all see zero and all get through.
         """
         try:
             async with self._redis.pipeline(transaction=True) as pipe:
                 for key in self._keys(email, ip):
                     pipe.incr(key)
-                    # nx: срок ставится один раз, новые попытки окно не продлевают.
+                    # nx: the expiry is set once, new attempts do not extend the window.
                     pipe.expire(key, self._window, nx=True)
                     pipe.ttl(key)
                 results = await pipe.execute()
         except RedisError:
-            # Без Redis вход продолжает работать, но без ограничения. Решение Р17.
-            logger.warning("Redis недоступен, попытки входа не ограничены")
+            # Without Redis sign-in keeps working, but without the limit. Decision D17.
+            logger.warning("Redis is unavailable, sign-in attempts are not limited")
             return
 
         counters = zip(results[0::3], results[2::3], self._limits, strict=True)
@@ -61,14 +61,14 @@ class LoginLimiter:
             )
 
     async def forget_success(self, email: str, ip: str) -> None:
-        """Удачный вход не считается: за одним IP может сидеть целый класс."""
+        """A successful sign-in does not count: a whole class may share one IP."""
         account_key, ip_key = self._keys(email, ip)
         try:
             async with self._redis.pipeline(transaction=True) as pipe:
                 pipe.delete(account_key)
                 pipe.decr(ip_key)
-                # Если ключ успел истечь, decr создаст его заново без срока. Ставим срок.
+                # If the key has expired, decr recreates it without an expiry. Set one.
                 pipe.expire(ip_key, self._window, nx=True)
                 await pipe.execute()
         except RedisError:
-            logger.warning("Redis недоступен, счётчик входа не сброшен")
+            logger.warning("Redis is unavailable, the sign-in counter was not reset")

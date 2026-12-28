@@ -1,7 +1,7 @@
-"""Промежуточные слои.
+"""Middleware.
 
-Написаны на уровне ASGI, а не через BaseHTTPMiddleware: тот оборачивает тело ответа
-в собственный поток, что мешает SSE и обработке отключения клиента (этап 3).
+Written at the ASGI level, not with BaseHTTPMiddleware: that one wraps the response body
+in its own stream, which gets in the way of SSE and client disconnects (stage 3).
 """
 
 import logging
@@ -24,7 +24,7 @@ _REQUEST_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 
 class RequestContextMiddleware:
-    """Присваивает запросу номер, пишет одну строку журнала и превращает сбой в ответ 500."""
+    """Gives the request an id, writes one log line and turns a crash into a 500 response."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -35,7 +35,7 @@ class RequestContextMiddleware:
             return
 
         incoming = Headers(scope=scope).get("x-request-id", "")
-        # Чужое значение попадёт в логи, поэтому принимаем только безопасный вид.
+        # An outside value ends up in the logs, so only a safe format is accepted.
         request_id = incoming if _REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
         token = request_id_var.set(request_id)
         started = time.perf_counter()
@@ -53,7 +53,7 @@ class RequestContextMiddleware:
         try:
             await self.app(scope, receive, send_with_id)
         except Exception:
-            logger.exception("необработанная ошибка")
+            logger.exception("unhandled error")
             if response_started:
                 raise
             body = error_body("internal_error", "Внутренняя ошибка", request_id=request_id)
@@ -61,11 +61,11 @@ class RequestContextMiddleware:
         finally:
             route = scope.get("route")
             logger.info(
-                "запрос",
+                "request",
                 extra={
                     "method": scope["method"],
-                    # Шаблон пути, а не сам путь: без id и параметров.
-                    "route": getattr(route, "path", "нет маршрута"),
+                    # The path template, not the path itself: no ids or parameters.
+                    "route": getattr(route, "path", "no route"),
                     "status": status,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },
@@ -74,9 +74,9 @@ class RequestContextMiddleware:
 
 
 class OriginCheckMiddleware:
-    """Защита от CSRF: изменяющий запрос принимается только со страниц нашего сайта.
+    """CSRF protection: a request that changes data is accepted only from our own pages.
 
-    Браузер сам ставит заголовок Origin, и чужая страница не может его подделать.
+    The browser sets the Origin header itself, and another site's page cannot forge it.
     """
 
     def __init__(self, app: ASGIApp, allowed_origins: Collection[str]) -> None:

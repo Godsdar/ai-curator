@@ -2,7 +2,7 @@
 
 A portfolio project. The system answers students' questions from the course materials and links to the source, drafts homework reviews for a teacher to approve, and hands anything difficult over to a person.
 
-**Stage 1 of 8 is done:** startup, migrations, sign-in, roles and user management. There are no AI answers, courses or homework yet. See the [plan](docs/plan.md) for what comes next and the [decision log](docs/decisions.md) for the reasoning behind each choice. Both documents and the interface are in Russian.
+**Stage 1 of 8 is done:** startup, migrations, sign-in, roles and user management. There are no AI answers, courses or homework yet. See the [plan](docs/plan.md) for what comes next and the [decision log](docs/decisions.md) for the reasoning behind each choice. The interface is in Russian.
 
 ## Getting started
 
@@ -41,7 +41,7 @@ The tests start their own PostgreSQL and Redis containers, so the stack does not
 | `frontend/` | React and TypeScript, built with Bun |
 | `infra/` | Nginx configuration |
 | `scripts/` | `.env` generator and stack check |
-| `docs/` | Plan and decisions (in Russian) |
+| `docs/` | Plan and decisions |
 
 ## Known limitations
 

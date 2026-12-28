@@ -1,4 +1,4 @@
-"""Структурные логи: одна строка JSON на событие."""
+"""Structured logs: one JSON line per event."""
 
 import json
 import logging
@@ -22,7 +22,7 @@ class JsonFormatter(logging.Formatter):
         }
         if request_id := request_id_var.get():
             entry["request_id"] = request_id
-        # Всё, что передано через extra=..., становится полями верхнего уровня.
+        # Everything passed through extra=... becomes a top-level field.
         entry |= {k: v for k, v in vars(record).items() if k not in _STANDARD_FIELDS}
         if record.exc_info:
             entry["exception"] = self.formatException(record.exc_info)
@@ -35,7 +35,7 @@ def configure_logging(level: str) -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level)
-    # Логи uvicorn идут через тот же формат, а его журнал запросов заменён нашим.
+    # uvicorn logs use the same format, and its access log is replaced with ours.
     for name in ("uvicorn", "uvicorn.error"):
         logger = logging.getLogger(name)
         logger.handlers = []

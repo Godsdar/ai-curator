@@ -1,4 +1,4 @@
-"""Управление пользователями."""
+"""User management."""
 
 import uuid
 
@@ -37,8 +37,8 @@ async def create_user(db: AsyncSession, data: UserCreate, *, is_demo: bool = Fal
     try:
         await db.flush()
     except IntegrityError as exc:
-        # Полагаемся на индекс, а не на предварительный SELECT: между ними могла пройти
-        # вторая такая же вставка.
+        # Rely on the index, not on a SELECT beforehand: an identical insert could
+        # slip in between the two.
         await db.rollback()
         if "uq_users_email_lower" in str(exc.orig):
             raise AppError(409, "email_taken", "Этот адрес уже занят") from exc
@@ -54,8 +54,8 @@ async def update_user(
 
     loses_admin = changes.get("role", Role.ADMIN) != Role.ADMIN or changes.get("is_active") is False
     if loses_admin:
-        # Блокируем строки всех администраторов в одном порядке. Иначе двое могли бы
-        # одновременно разжаловать друг друга, и в школе не осталось бы ни одного.
+        # Lock the rows of all administrators in one order. Otherwise two of them could
+        # demote each other at the same moment and leave the school with none.
         admins = list(
             await db.scalars(
                 select(User.id)
@@ -65,7 +65,7 @@ async def update_user(
             )
         )
         if actor_id not in admins:
-            # Пока ждали блокировку, другой администратор лишил прав нас самих.
+            # While we waited for the lock, another administrator took away our own rights.
             raise AppError(403, "forbidden", "Недостаточно прав")
         if user_id in admins and len(admins) == 1:
             raise AppError(409, "last_admin", "Нельзя убрать последнего администратора")
@@ -84,7 +84,7 @@ async def update_user(
     if data.password is not None:
         user.password_hash = await hash_password(data.password.get_secret_value())
 
-    # Старые входы не должны пережить смену пароля или блокировку.
+    # Old sign-ins must not survive a password change or a block.
     if data.password is not None or changes.get("is_active") is False:
         await revoke_all_sessions(db, user.id)
     await db.flush()
