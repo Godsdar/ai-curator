@@ -8,11 +8,14 @@ import json
 import re
 import secrets
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote
 
-ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+ROOT = Path(__file__).resolve().parent.parent
+ENV_FILE = ROOT / ".env"
 if not ENV_FILE.exists():
     sys.exit('No .env file, run "make env"')
 ENV = dict(
@@ -25,7 +28,8 @@ failed = 0
 
 
 def call(method, path, body=None, **headers):
-    data = None if body is None else json.dumps(body).encode()
+    # Bytes are a file, anything else is JSON.
+    data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
     request = urllib.request.Request(SITE + path, data=data, method=method)
     for name, value in {"Content-Type": "application/json", "Origin": SITE, **headers}.items():
         request.add_header(name.replace("_", "-"), value)
@@ -73,6 +77,59 @@ check("page is compressed", call("GET", script[1], Accept_Encoding="gzip")[1].ge
 status, headers, body = call("POST", "/api/auth/login", {"email": "a" * 1_100_000, "password": "x"})
 check("too large request", (status, json.loads(body)["error"]["code"]), (413, "too_large"))
 check("API answers are not sniffed", headers.get("X-Content-Type-Options"), "nosniff")
+
+# The whole way of a file: Nginx, API, database, scheduler, RabbitMQ, worker.
+cookies = {who: login(f"{who}@demo.example")[1] for who in ("teacher", "student", "student2")}
+
+
+def get(path, who):
+    status, _, body = call("GET", path, Cookie=cookies[who])
+    return status, json.loads(body)
+
+
+def upload(lesson, name, content, who="teacher"):
+    status, _, body = call(
+        "POST", f"/api/lessons/{lesson}/materials", content, Cookie=cookies[who],
+        Content_Type="application/octet-stream",
+        Content_Disposition=f"attachment; filename*=UTF-8''{quote(name)}",
+    )
+    return status, json.loads(body)
+
+
+def finished(material):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        result = get(f"/api/materials/{material}", "teacher")[1]
+        if result["status"] in ("ready", "failed"):
+            return result
+        time.sleep(0.3)
+    return {"status": "still waiting after 30 seconds", "error_code": None, "chunks": []}
+
+
+course = next(c["id"] for c in get("/api/courses", "teacher")[1]["items"] if c["is_demo"])
+check("student: own course", get(f"/api/courses/{course}", "student")[0], 200)
+check("other student: list of courses", get("/api/courses", "student2")[1], {"items": []})
+check("other student: the same course", get(f"/api/courses/{course}", "student2")[0], 404)
+
+lessons = [x["id"] for x in get(f"/api/courses/{course}", "teacher")[1]["lessons"]]
+demo = get(f"/api/lessons/{lessons[0]}/materials", "teacher")[1]["items"][0]
+check("demo material", finished(demo["id"])["status"], "ready")
+
+# Bytes after the end of a PDF change its checksum, so a repeated run is not a duplicate.
+pdf = (ROOT / "backend/tests/files/lesson.pdf").read_bytes() + f"%{secrets.token_hex(8)}".encode()
+check("student: upload", upload(lessons[0], "a.pdf", pdf, "student")[0], 403)
+status, material = upload(lessons[0], "урок.pdf", pdf)
+check("teacher: upload", status, 202)
+result = finished(material["id"])
+check("PDF is processed", (result["status"], "Индекс ускоряет" in str(result["chunks"])), ("ready", True))
+check("the same file again", upload(lessons[0], "b.pdf", pdf)[0], 409)
+broken = upload(lessons[0], "broken.pdf", pdf[:3000] + secrets.token_bytes(8))[1]
+check("broken PDF", finished(broken["id"])["error_code"], "broken_file")
+status, reply = upload(lessons[0], "big.md", b"a" * (20 * 1024 * 1024 + 1))
+check("file above the limit", (status, reply["error"]["message"]), (413, "Файл больше 20 МБ"))
+for item in (material, broken):
+    removed = call("DELETE", f"/api/materials/{item['id']}", Cookie=cookies["teacher"])[0]
+    check(f"{item['original_name']} is deleted", removed, 204)
 
 # A forged X-Forwarded-For must not give an extra attempt.
 # A new address every time, so that a repeated run does not hit the previous counter.

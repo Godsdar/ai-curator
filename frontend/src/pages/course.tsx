@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { api, type Course, type CourseDetails, type Members, type Person } from "../api.ts";
 import { useAction, useAuth } from "../auth.tsx";
 import { useLoad } from "../load.ts";
-import { Alert, Field, Loaded, PageTitle, TextArea, TitleForm } from "../ui.tsx";
+import { Alert, Field, Loaded, PageTitle, PublishForm, TextArea, TitleForm } from "../ui.tsx";
 
 export function CoursePage({ id }: { id: string }) {
   const { user } = useAuth();
@@ -62,36 +62,24 @@ function Lessons({ course, isStudent }: { course: CourseDetails; isStudent: bool
 function Settings({ course, onSaved }: { course: Course; onSaved: (course: Course) => void }) {
   const { busy, error, run } = useAction();
   const [done, setDone] = useState("");
-  const save = (changes: Parameters<typeof api.updateCourse>[1], message: string) =>
+  const save = (values: Record<string, string>, togglesPublished: boolean) =>
     run(async () => {
       setDone("");
-      onSaved(await api.updateCourse(course.id, changes));
-      setDone(message);
+      const is_published = course.is_published !== togglesPublished;
+      onSaved(await api.updateCourse(course.id, { ...values, is_published }));
+      if (!togglesPublished) setDone("Изменения сохранены");
+      else setDone(is_published ? "Курс сохранён и опубликован" : "Курс сохранён и скрыт от учеников");
     });
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    void save({ title: String(form.get("title")), description: String(form.get("description")) }, "Изменения сохранены");
-  }
   const fields = error?.fields ?? {};
   return (
     <section>
       <h2>Настройки курса</h2>
-      <form className="form" onSubmit={submit}>
+      <PublishForm className="form" isPublished={course.is_published} busy={busy} done={done}
+        onSave={(values, toggles) => void save(values, toggles)}>
         <Alert>{Object.keys(fields).length === 0 && error?.message}</Alert>
         <Field label="Название" name="title" required maxLength={200} defaultValue={course.title} error={fields.title} />
         <TextArea label="Описание" name="description" rows={3} defaultValue={course.description} error={fields.description} />
-        <div className="actions">
-          <button className="button" aria-disabled={busy}>Сохранить</button>
-          <button type="button" className="button-outlined" aria-disabled={busy}
-            onClick={() => void save({ is_published: !course.is_published },
-              course.is_published ? "Курс скрыт от учеников" : "Курс опубликован")}>
-            {course.is_published ? "Снять с публикации" : "Опубликовать"}
-          </button>
-        </div>
-        <p className="saved" role="status">{done}</p>
-      </form>
+      </PublishForm>
     </section>
   );
 }

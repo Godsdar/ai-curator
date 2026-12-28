@@ -50,7 +50,7 @@ jobs:
       - run: bun test
       - run: bun run build
 
-  # A start from scratch: images, migrations, sign-in and permissions through Nginx.
+  # A start from scratch: images, migrations, permissions, and a file on its way through the queue.
   stack:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

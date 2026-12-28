@@ -1,11 +1,11 @@
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
-import { api, type Lesson, type LessonChanges } from "../api.ts";
+import { api, type Lesson } from "../api.ts";
 import { useAction, useAuth } from "../auth.tsx";
 import { useLoad } from "../load.ts";
 import { Text } from "../markdown.tsx";
 import { Materials } from "../materials.tsx";
-import { Alert, Field, Loaded, PageTitle, TextArea } from "../ui.tsx";
+import { Alert, Field, Loaded, PageTitle, PublishForm, TextArea } from "../ui.tsx";
 
 export function LessonPage({ id }: { id: string }) {
   const { user } = useAuth();
@@ -56,18 +56,14 @@ function Reading({ lesson, onSaved }: Props) {
 function Editing({ lesson, onSaved }: Props) {
   const { busy, error, run } = useAction();
   const [done, setDone] = useState("");
-  const save = (changes: LessonChanges, message: string) =>
+  const save = (values: Record<string, string>, togglesPublished: boolean) =>
     run(async () => {
       setDone("");
-      onSaved(await api.updateLesson(lesson.id, changes));
-      setDone(message);
+      const is_published = lesson.is_published !== togglesPublished;
+      onSaved(await api.updateLesson(lesson.id, { ...values, is_published }));
+      if (!togglesPublished) setDone("Урок сохранён");
+      else setDone(is_published ? "Урок сохранён и опубликован" : "Урок сохранён и скрыт от учеников");
     });
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    void save({ title: String(form.get("title")), body_md: String(form.get("body_md")) }, "Урок сохранён");
-  }
   const fields = error?.fields ?? {};
   return (
     <>
@@ -75,21 +71,13 @@ function Editing({ lesson, onSaved }: Props) {
       <Materials lessonId={lesson.id} />
       <section>
         <h2>Текст урока</h2>
-        <form className="form form-wide" onSubmit={submit}>
+        <PublishForm className="form form-wide" isPublished={lesson.is_published} busy={busy} done={done}
+          onSave={(values, toggles) => void save(values, toggles)}>
           <Alert>{Object.keys(fields).length === 0 && error?.message}</Alert>
           <Field label="Название" name="title" required maxLength={200} defaultValue={lesson.title} error={fields.title} />
           <TextArea label="Текст" name="body_md" rows={16} maxLength={100_000} defaultValue={lesson.body_md}
             error={fields.body_md} hint="Разметка Markdown: ## заголовок, **важно**, ``` код ```" />
-          <div className="actions">
-            <button className="button" aria-disabled={busy}>Сохранить</button>
-            <button type="button" className="button-outlined" aria-disabled={busy}
-              onClick={() => void save({ is_published: !lesson.is_published },
-                lesson.is_published ? "Урок скрыт от учеников" : "Урок опубликован")}>
-              {lesson.is_published ? "Снять с публикации" : "Опубликовать"}
-            </button>
-          </div>
-          <p className="saved" role="status">{done}</p>
-        </form>
+        </PublishForm>
         {lesson.body_md && (
           <details>
             <summary>Как урок видит ученик</summary>

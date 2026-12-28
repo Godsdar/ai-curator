@@ -59,6 +59,40 @@ export function TextArea({ label, hint, error, ...input }: NoteProps & Component
   return wrap(<textarea {...attributes} {...input} />);
 }
 
+interface PublishFormProps {
+  isPublished: boolean;
+  busy: boolean;
+  /** What to tell after saving. */
+  done: string;
+  className: string;
+  children: ReactNode;
+  onSave: (values: Record<string, string>, togglesPublished: boolean) => void;
+}
+
+/** Both buttons save the fields: otherwise "publish" would show the students an old text. */
+export function PublishForm({ isPublished, busy, done, className, children, onSave }: PublishFormProps) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const { submitter } = event.nativeEvent as SubmitEvent;
+    onSave(
+      Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>,
+      submitter?.getAttribute("value") === "toggle",
+    );
+  }
+  return (
+    <form className={className} onSubmit={submit}>
+      {children}
+      <div className="actions">
+        <button className="button" aria-disabled={busy}>Сохранить</button>
+        <button className="button-outlined" value="toggle" aria-disabled={busy}>
+          {isPublished ? "Снять с публикации" : "Опубликовать"}
+        </button>
+      </div>
+      <p className="saved" role="status">{done}</p>
+    </form>
+  );
+}
+
 export function Alert({ children }: { children: ReactNode }) {
   return children ? <p className="alert" role="alert">{children}</p> : null;
 }

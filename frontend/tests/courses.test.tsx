@@ -187,3 +187,19 @@ test("a new course opens as a draft", async () => {
   expect(window.location.pathname).toBe("/courses/c1");
   expect(screen.getByRole("button", { name: "Опубликовать" })).toBeTruthy();
 });
+
+test("publishing also sends the text that is not saved yet", async () => {
+  const sent: unknown[] = [];
+  openLesson(files(), {
+    "GET /api/lessons/l1": () => [200, { ...LESSON, is_published: false }],
+    "PATCH /api/lessons/l1": (body) => (sent.push(body), [200, { ...LESSON, ...(body as object) }]),
+  });
+  const actor = userEvent.setup();
+  await actor.type(await screen.findByLabelText("Текст"), "Новый текст");
+  await actor.click(screen.getByRole("button", { name: "Опубликовать" }));
+  expect(await screen.findByText("Урок сохранён и опубликован")).toBeTruthy();
+  await actor.click(screen.getByRole("button", { name: "Сохранить" }));
+  expect(await screen.findByText("Урок сохранён")).toBeTruthy();
+  const text = { title: "Индексы", body_md: "Новый текст" };
+  expect(sent).toEqual([{ ...text, is_published: true }, { ...text, is_published: true }]);
+});
