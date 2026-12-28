@@ -83,6 +83,10 @@ async def test_former_teacher_loses_access_with_the_role(
     await db.execute(update(User).where(User.email == mine.teacher).values(role=Role.STUDENT))
     await db.commit()
     assert (await client.get(f"/api/courses/{mine.course.id}")).status_code == 404
+    await make_user(Role.ADMIN)
+    admin = await login("admin@demo.example")
+    people = (await admin.get(f"/api/courses/{mine.course.id}/people")).json()
+    assert people["teachers"] == []
 
 
 async def test_lessons_added_at_once_get_different_numbers(

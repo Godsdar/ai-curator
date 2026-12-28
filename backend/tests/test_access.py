@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import func, literal_column, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.routing import Route
 
@@ -144,8 +145,21 @@ async def test_another_course_does_not_exist_for_outsiders(
         }
         return await client.request(method, path.format(**ids), **OWN_ONLY[method, path])
 
+    async def everything() -> list[Any]:
+        """All rows that these requests could change, in one comparable value."""
+        tables = ("courses", "lessons", "lesson_progress", "materials", "outbox")
+        rows = [
+            (await db.scalars(select(func.to_jsonb(literal_column(name))).select_from(text(name))))
+            for name in tables
+        ]
+        await db.commit()
+        return [sorted(map(str, found)) for found in rows]
+
+    before = await everything()
     refused = await send(other)
     assert refused.status_code == 404, refused.text
     assert refused.json()["error"]["code"] == "not_found"
+    # A 404 could also come after the change has been saved.
+    assert await everything() == before
     # The same request to the person's own course works, so the 404 is about ownership.
     assert (await send(mine)).is_success

@@ -199,6 +199,12 @@ async def test_repeated_event_does_not_duplicate_fragments(
     await process(app, material["id"])
     assert await db.scalar(select(func.count()).select_from(Chunk)) == 1
 
+    # Processing from the start again, for example after a change in the way of splitting.
+    await db.execute(update(Material).values(status=Status.QUEUED, error_code=None))
+    await db.commit()
+    await process(app, material["id"])
+    assert await db.scalar(select(func.count()).select_from(Chunk)) == 1
+
 
 async def test_file_deleted_during_processing_stays_deleted(
     teacher: httpx.AsyncClient,

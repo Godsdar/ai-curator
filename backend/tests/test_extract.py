@@ -147,13 +147,13 @@ def test_type_comes_from_the_content(
 
 def test_fragments_do_not_mix_sections_and_fit_the_limit() -> None:
     blocks = [
-        Block("a" * 40, ["Первый"], 1),
-        Block("b" * 40, ["Первый"], 2),
-        Block("c" * 40, ["Второй"], 2),
+        Block("a" * 30, ["Первый"], 1),
+        Block("b" * 30, ["Первый"], 2),
+        Block("c" * 20, ["Второй"], 2),
         Block(("Предложение номер один. " * 20).strip(), ["Второй"], 3),
     ]
     fragments = split(blocks, max_chars=100)
-    assert fragments[0].text == "a" * 40 + "\n\n" + "b" * 40
+    assert fragments[0].text == "a" * 30 + "\n\n" + "b" * 30
     assert (fragments[0].page_from, fragments[0].page_to) == (1, 2)
     assert fragments[1].heading_path == ["Второй"]
     assert max(len(f.text) for f in fragments) <= 100

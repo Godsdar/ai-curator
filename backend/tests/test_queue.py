@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import worker
 from app.core.config import Settings
+from app.materials import processing
 from app.materials.models import Chunk
 from app.materials.processing import process_material
 from app.messaging.broker import RetryPolicy, declare, publish
@@ -36,6 +37,7 @@ class Stand:
         self.url, self.app, self.settings, self.teacher = url, app, settings, teacher
         self.sessions = app.state.session_factory
         self.material: dict[str, Any] = {}
+        self.policy = FAST
 
     async def connect(self) -> AbstractRobustConnection:
         return await aio_pika.connect_robust(self.url)
@@ -43,14 +45,14 @@ class Stand:
     async def publish_all(self) -> int:
         async with await self.connect() as connection:
             channel = await connection.channel()
-            await declare(channel, PROCESS_MATERIAL, FAST)
+            await declare(channel, PROCESS_MATERIAL, self.policy)
             return await publish_pending(self.sessions, lambda event: publish(channel, event))
 
     @asynccontextmanager
     async def worker(self) -> AsyncIterator[asyncio.Event]:
         stop = asyncio.Event()
         async with await self.connect() as connection:
-            run = worker.run(connection, self.sessions, self.settings, FAST, stop)
+            run = worker.run(connection, self.sessions, self.settings, self.policy, stop)
             task = asyncio.create_task(run)
             yield stop
             stop.set()
@@ -128,6 +130,26 @@ async def test_temporary_error_is_retried(stand: Stand, monkeypatch: pytest.Monk
     assert len(calls) == 3
 
 
+async def test_file_waiting_for_a_retry_is_shown_as_queued(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    async def broken(*_: Any) -> None:
+        calls.append(1)
+        raise OSError("the disk is not available")
+
+    # A long pause, so that the status between two attempts can be seen.
+    stand.policy = RetryPolicy(attempts=3, min_delay_ms=60_000, max_delay_ms=60_000)
+    monkeypatch.setattr(processing, "extract_in_subprocess", broken)
+    async with stand.worker():
+        await stand.publish_all()
+        async with asyncio.timeout(10):
+            while not calls:
+                await asyncio.sleep(0.02)
+        await stand.wait_for(("queued", None))
+
+
 async def test_exhausted_retries_end_in_the_dead_letter_queue(
     stand: Stand, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -154,6 +176,8 @@ async def test_message_that_is_not_json_goes_aside_at_once(stand: Stand) -> None
         message = aio_pika.Message(b"\xff not json")
         await channel.default_exchange.publish(message, routing_key=PROCESS_MATERIAL)
         await stand.wait_for_dead()
+        dead = await (await channel.get_queue(f"{PROCESS_MATERIAL}.dead")).get(no_ack=True)
+        assert dead.headers["x-first-death-reason"] == "rejected"  # not "delivery_limit"
 
 
 async def test_event_waits_while_the_broker_is_down(stand: Stand, db: AsyncSession) -> None:
