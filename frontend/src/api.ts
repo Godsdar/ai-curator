@@ -22,6 +22,8 @@ export interface NewUser {
   password: string;
 }
 
+export type UserChanges = Partial<Pick<User, "role" | "is_active"> & { password: string }>;
+
 interface ErrorBody {
   error?: { code?: string; message?: string; fields?: { field: string; message: string }[] };
 }
@@ -72,6 +74,6 @@ export const api = {
   users: (offset: number, limit: number) =>
     request<UserPage>("GET", `/admin/users?offset=${offset}&limit=${limit}`),
   createUser: (user: NewUser) => request<User>("POST", "/admin/users", user),
-  updateUser: (id: string, changes: Partial<Pick<User, "role" | "is_active">>) =>
+  updateUser: (id: string, changes: UserChanges) =>
     request<User>("PATCH", `/admin/users/${id}`, changes),
 };

@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
 import type { Role } from "./api.ts";
-import { AuthProvider, useAuth } from "./auth.tsx";
+import { AuthProvider, useAction, useAuth } from "./auth.tsx";
 import { HomePage } from "./pages/home.tsx";
 import { LoginPage } from "./pages/login.tsx";
 import { UsersPage } from "./pages/users.tsx";
@@ -14,8 +13,8 @@ const HOME: Record<Role, { path: string; name: string }> = {
 };
 
 function Shell() {
-  const { user, logout, explain } = useAuth();
-  const [error, setError] = useState("");
+  const { user, logout } = useAuth();
+  const { busy, error, run } = useAction();
   const home = HOME[user.role];
   return (
     <div className="sheet">
@@ -25,9 +24,9 @@ function Shell() {
         <div className="who">
           <p>{user.full_name}</p>
           <p className="note">{ROLE_NAMES[user.role]}</p>
-          <button type="button" className="button-outlined"
-            onClick={() => logout().catch((e: unknown) => setError(explain(e)))}>Выйти</button>
-          {error && <p className="note note-error" role="alert">{error}</p>}
+          <button type="button" className="button-outlined" aria-disabled={busy}
+            onClick={() => void run(logout)}>{busy ? "Выходим…" : "Выйти"}</button>
+          {error && <p className="note note-error" role="alert">Выйти не удалось. {error.message}</p>}
         </div>
       </header>
       <main className="page">
@@ -46,7 +45,7 @@ function Shell() {
 export function App() {
   return (
     <BrowserRouter>
-      <AuthProvider login={(onLogin) => <LoginPage onLogin={onLogin} />}>
+      <AuthProvider login={(onLogin, notice) => <LoginPage onLogin={onLogin} notice={notice} />}>
         <Shell />
       </AuthProvider>
     </BrowserRouter>

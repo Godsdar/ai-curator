@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useId } from "react";
 import type { Role } from "./api.ts";
 
 export const ROLE_NAMES: Record<Role, string> = {
@@ -11,6 +11,13 @@ export function RoleOptions() {
   return Object.entries(ROLE_NAMES).map(([value, name]) => (
     <option key={value} value={value}>{name}</option>
   ));
+}
+
+export function PageTitle({ children }: { children: string }) {
+  useEffect(() => {
+    document.title = `${children} | Куратор`;
+  }, [children]);
+  return <h1>{children}</h1>;
 }
 
 interface FieldProps extends ComponentProps<"input"> {

@@ -1,13 +1,19 @@
 import { type FormEvent, useState } from "react";
 import { api, type User } from "../api.ts";
-import { Alert, Field } from "../ui.tsx";
+import { Alert, Field, PageTitle } from "../ui.tsx";
 
-export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
+interface Props {
+  onLogin: (user: User) => void;
+  notice?: string;
+}
+
+export function LoginPage({ onLogin, notice }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
@@ -23,14 +29,15 @@ export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
     <div className="sheet sheet-login">
       <div className="margin"><p className="brand">Куратор</p></div>
       <main className="page">
-        <h1>Вход в школу</h1>
+        <PageTitle>Вход в школу</PageTitle>
+        {notice && <p role="status">{notice}</p>}
         <form className="form" onSubmit={submit}>
           <Alert>{error}</Alert>
           <Field label="Почта" name="email" type="email" autoComplete="username" required autoFocus />
           <Field label="Пароль" name="password" type="password" autoComplete="current-password" required />
-          <button className="button" disabled={busy}>{busy ? "Входим…" : "Войти"}</button>
+          <button className="button" aria-disabled={busy}>{busy ? "Входим…" : "Войти"}</button>
         </form>
-        <p className="aside">Нет доступа? Учётную запись создаёт администратор школы.</p>
+        <p className="aside">Нет доступа или забыли пароль? Обратитесь к администратору школы.</p>
       </main>
     </div>
   );
