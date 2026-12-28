@@ -22,12 +22,18 @@ To create a real administrator, run this command. It asks for the password:
 docker compose exec api python -m app.cli create-admin --email you@example.com --name "Your Name"
 ```
 
+### If something goes wrong
+
+- **`password authentication failed` in the migration log.** The database keeps the password from its first start, and `.env` now has a different one. Put the old password back. If you do not need the data, `docker compose down --volumes` **deletes the database**, and `make up` creates a new one.
+- **Port 8080 is taken.** Change both `WEB_PORT` and `PUBLIC_ORIGIN` in `.env`.
+- **`make up` failed.** It prints the end of the migration log. The rest is in `make logs`.
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/) and [Bun](https://bun.sh).
 
 ```bash
-make check                    # linters, types, tests and build
+make check                    # linters, types, tests and build; CI also starts the stack
 python3 scripts/smoke.py      # checks the running stack from the outside
 ```
 
@@ -48,4 +54,5 @@ The tests start their own PostgreSQL and Redis containers, so the stack does not
 - HTTP only, and only from the same computer. HTTPS comes in stage 7.
 - Users cannot reset their own password. An administrator sets a new one.
 - If Redis is down, sign-in still works, but password guessing is not limited.
+- After 100 wrong passwords in 15 minutes from one address, nobody can sign in from it until the time is up. Each run of `smoke.py` counts as 5.
 - The application connects to PostgreSQL as the database owner. There is no separate role with fewer privileges.

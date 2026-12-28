@@ -6,20 +6,21 @@ env:
 
 # Build and start
 up:
-	docker compose up --build --wait
+	@docker compose up --build --wait || { echo; echo "Last lines of the migration log:"; \
+		docker compose logs --no-log-prefix --tail 5 migrate; exit 1; }
 
 # Create demo users
 demo:
-	docker compose run demo
+	docker compose run --rm demo
 
 # Stop, data is kept
 down:
 	docker compose down
 
 logs:
-	docker compose logs --follow api
+	docker compose logs --follow api migrate
 
-# The same linters, types, tests and build as in CI
+# Linters, types, tests and build. CI also starts the stack and looks for secrets.
 check: check-backend check-frontend
 
 check-backend:

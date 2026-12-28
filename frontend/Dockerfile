@@ -6,4 +6,6 @@ COPY . .
 RUN bun run build
 
 FROM nginx:1.30-alpine
+COPY --from=nginx-conf default.conf /etc/nginx/conf.d/default.conf
+COPY --from=nginx-conf security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=build /app/dist /usr/share/nginx/html

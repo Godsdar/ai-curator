@@ -1,20 +1,22 @@
 name: ai-curator
 
 x-backend-env: &backend-env
-  APP_ENV: ${APP_ENV:?no .env file, run "make env"}
+  APP_ENV: ${APP_ENV:?is not set, run "make env"}
   APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
-  APP_DATABASE_URL: postgresql+asyncpg://curator:${POSTGRES_PASSWORD:?}@postgres:5432/curator
+  APP_DATABASE_URL: postgresql+asyncpg://curator:${POSTGRES_PASSWORD:?is not set, run "make env"}@postgres:5432/curator
   APP_REDIS_URL: redis://redis:6379/0
-  APP_ALLOWED_ORIGINS: '["${PUBLIC_ORIGIN:?}"]'
+  APP_ALLOWED_ORIGINS: '["${PUBLIC_ORIGIN:?is not set, run "make env"}"]'
   APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-true}
 
 services:
   postgres:
     image: pgvector/pgvector:1.0.0-pg18
+    # terse: otherwise the log gets the email from every "address is taken" error.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: curator
       POSTGRES_DB: curator
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is not set, run "make env"}
     volumes:
       # Since version 18 the image keeps data in a subfolder, so the parent folder is mounted.
       - postgres:/var/lib/postgresql
@@ -53,17 +55,21 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/health/ready')"]
       interval: 5s
-      retries: 12
+      timeout: 4s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
     restart: unless-stopped
 
   web:
-    build: ./frontend
+    build:
+      context: ./frontend
+      # The configuration is part of the image: a change in it recreates the container.
+      additional_contexts:
+        nginx-conf: ./infra/nginx
     image: ai-curator-web
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:80"
-    volumes:
-      - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
     depends_on:
       api: { condition: service_healthy }
     restart: unless-stopped

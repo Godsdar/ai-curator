@@ -12,9 +12,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+if not ENV_FILE.exists():
+    sys.exit('No .env file, run "make env"')
 ENV = dict(
     line.split("=", 1)
-    for line in (Path(__file__).resolve().parent.parent / ".env").read_text("utf-8").splitlines()
+    for line in ENV_FILE.read_text("utf-8").splitlines()
     if "=" in line and not line.startswith("#")
 )
 SITE = ENV["PUBLIC_ORIGIN"]
@@ -63,6 +66,13 @@ check("content security policy", "default-src 'self'" in (headers.get("Content-S
 script = re.search(r'src="([^"]+)"', html)
 check("script is cached for long", "immutable" in (call("GET", script[1])[1].get("Cache-Control") or ""), True)
 check("font", call("GET", "/fonts/golos-cyrillic.woff2")[1].get("Content-Type"), "font/woff2")
+
+check("missing file is not a page", call("GET", "/nothing.js")[0], 404)
+check("hidden file", call("GET", "/.env")[0], 404)
+check("page is compressed", call("GET", script[1], Accept_Encoding="gzip")[1].get("Content-Encoding"), "gzip")
+status, headers, body = call("POST", "/api/auth/login", {"email": "a" * 1_100_000, "password": "x"})
+check("too large request", (status, json.loads(body)["error"]["code"]), (413, "too_large"))
+check("API answers are not sniffed", headers.get("X-Content-Type-Options"), "nosniff")
 
 # A forged X-Forwarded-For must not give an extra attempt.
 # A new address every time, so that a repeated run does not hit the previous counter.

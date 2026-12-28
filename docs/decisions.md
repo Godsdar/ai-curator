@@ -142,7 +142,7 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Options.** Cache answers to similar questions; do without Redis.
 - **Why.** Repeated questions are part of the problem itself. The version of the materials in the key prevents showing an outdated answer. Similar questions are not cached: "how does A differ from B" and "how does B differ from C" are close, but the answers differ.
 - **Downsides.** There may be few exact repeats, and then it helps very little. A metric will show the hit rate.
-- **On failure.** The system works without Redis: the cache is skipped and rate limits are temporarily off. The daily cost limit is counted in PostgreSQL and stays.
+- **On failure.** A running system works without Redis: the cache is skipped and rate limits are temporarily off. Compose still waits for Redis at startup. The daily cost limit is counted in PostgreSQL and stays.
 
 # Stage 1 (28 December 2026)
 
@@ -155,11 +155,12 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 
 ## D19. A sign-in attempt is counted before the password check
 
-- **Decision.** The counter goes up first, and a successful sign-in takes it back. There are two keys: "email + IP" (5 per 15 minutes) and "IP" (30).
+- **Decision.** The counter goes up first, and a successful sign-in takes it back. There are two keys: "email + IP" (5 per 15 minutes) and "IP" (100). A refused attempt is taken back too: it never reached the password check.
 - **Options.** Read the counter, check the password, increase on failure. The first version worked this way.
 - **Why.** In the first version a hundred simultaneous requests all saw zero and all got through. The test sends 20 parallel requests: exactly 5 reach the password check.
 - **Why not by email alone.** Then anyone could lock another person out by entering a wrong password.
-- **Downsides.** It does not stop guessing from thousands of different IPs. If Redis fails, there is no limit.
+- **What testing changed.** With a limit of 30 per IP and refused attempts still counted, one student with a wrong password locked out everyone behind the same address, and so did a class of 40 signing in at once. Now 40 people sign in together three times in a row.
+- **Downsides.** It does not stop guessing from thousands of different IPs. Behind one shared address, 100 real mistakes in 15 minutes still lock everyone out. If Redis fails, there is no limit.
 
 ## D20. Row locks protect the last administrator
 
@@ -181,3 +182,25 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Options.** A PostgreSQL ENUM type; a separate table of roles.
 - **Why.** A value cannot be removed from an ENUM, and rolling back a migration has to work. A table of roles makes sense when permissions are configurable, but we have three roles and they are in the code.
 - **Downsides.** Changing the list recreates the constraint and checks the whole table.
+
+## D23. The user is read again after the password check
+
+- **Decision.** Before a session is created, the row is read again with `FOR SHARE`: the password hash must be the one that was checked, and the user must be active.
+- **Options.** Trust the first read; hold a lock on the row during the whole check.
+- **Why.** Argon2 takes tens of milliseconds. If an administrator changed the password in that time, all sessions were revoked, and then the sign-in with the old password created a new one. It would have lived for 14 days. Testing reproduced this with ordinary parallel requests.
+- **Why not one long lock.** Anyone could hold another person's row by sending wrong passwords.
+- **Downsides.** One more query per successful sign-in.
+
+## D24. A dependency that hangs is treated as one that is down
+
+- **Decision.** 3 seconds to connect to PostgreSQL, 10 for a query, 3 for Nginx to reach the API. The answer is a 503 in the usual error format, with one line in the log instead of a traceback. Migrations have no time limit on queries.
+- **Options.** Default settings.
+- **Why.** With the defaults a paused database held every request for 60 seconds until Nginx gave up, and the API could not stop cleanly.
+- **Downsides.** A legitimate query longer than 10 seconds fails. The worker in stage 2 will need its own limit.
+
+## D25. The page stays in memory when the session ends
+
+- **Decision.** The sign-in form covers the page, and the page is kept hidden. The same person returns to an unfinished form. Another person gets a new page.
+- **Options.** Drop the page; save a draft in `localStorage`.
+- **Why.** Losing a filled-in form is bad now and will be worse with homework in stage 4. `localStorage` would leave personal data on a shared computer after the browser is closed.
+- **Downsides.** Until someone signs in or closes the tab, the data is in the memory of the browser, and developer tools can show it. Pressing "Sign out" removes the page.
