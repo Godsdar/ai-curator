@@ -69,6 +69,7 @@ def settings(database_url: str, redis_url: str) -> Settings:
             "database_url": database_url,
             "redis_url": redis_url,
             "allowed_origins": [ORIGIN],
+            "login_max_failures_per_ip": 20,
         }
     )
 

@@ -33,5 +33,6 @@ def test_migrations_go_up_down_up_and_match_models(postgres: PostgresContainer) 
     command.downgrade(config, "base")
     assert tables() == {"alembic_version"}
     command.upgrade(config, "head")
-    # Fails when a model was changed without writing a migration.
+    # Fails when tables, columns or indexes changed without a migration. Alembic does not
+    # compare CHECK constraints: test_database_rejects_bad_values covers those.
     command.check(config)

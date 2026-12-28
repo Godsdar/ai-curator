@@ -77,6 +77,8 @@ def main() -> None:
     else:
         # Ask for the password: arguments are visible in shell history and the process list.
         password = getpass.getpass("Password (at least 12 characters): ")
+        if getpass.getpass("Repeat the password: ") != password:
+            sys.exit("The passwords do not match")
 
         async def action(db: AsyncSession) -> None:
             await create_admin(db, args.email, args.name, password)

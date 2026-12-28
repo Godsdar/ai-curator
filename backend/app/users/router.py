@@ -18,7 +18,7 @@ async def list_users(
     db: Db,
     role: Role | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> UserPage:
     users, total = await service.list_users(db, role=role, limit=limit, offset=offset)
     return UserPage(items=[UserOut.model_validate(u) for u in users], total=total)

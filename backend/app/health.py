@@ -1,5 +1,6 @@
 """Health checks. live: the process is running. ready: it can take requests."""
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Request, Response
@@ -22,9 +23,11 @@ async def live() -> dict[str, str]:
 async def ready(request: Request, response: Response, db: Db) -> dict[str, str]:
     checks = {"postgres": "ok", "redis": "ok"}
     try:
-        await db.execute(text("SELECT 1"))
-    except (SQLAlchemyError, OSError):
-        logger.exception("PostgreSQL is unavailable")
+        # Shorter than the usual limits: the probe itself waits for only 4 seconds.
+        async with asyncio.timeout(3):
+            await db.execute(text("SELECT 1"))
+    except (SQLAlchemyError, OSError) as exc:
+        logger.error("PostgreSQL is unavailable", extra={"reason": type(exc).__name__})
         checks["postgres"] = "error"
         response.status_code = 503
     try:

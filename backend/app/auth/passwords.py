@@ -1,12 +1,16 @@
 """Password hashing (Argon2id)."""
 
-from anyio import to_thread
+import os
+
+from anyio import CapacityLimiter, to_thread
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 _hasher = PasswordHasher()
 # Checked when there is no such user: otherwise response time reveals which addresses exist.
 _DUMMY_HASH = _hasher.hash("no such user")
+# One check takes 64 MB. Without the limit forty people signing in at once would take 2.5 GB.
+_slots = CapacityLimiter(min(4, os.cpu_count() or 1))
 
 
 def _verify(stored: str, password: str) -> bool:
@@ -18,9 +22,9 @@ def _verify(stored: str, password: str) -> bool:
 
 async def hash_password(password: str) -> str:
     # Argon2 is slow on purpose. In the main thread it would block every other request.
-    return await to_thread.run_sync(_hasher.hash, password)
+    return await to_thread.run_sync(_hasher.hash, password, limiter=_slots)
 
 
 async def verify_password(stored: str | None, password: str) -> bool:
-    matches = await to_thread.run_sync(_verify, stored or _DUMMY_HASH, password)
+    matches = await to_thread.run_sync(_verify, stored or _DUMMY_HASH, password, limiter=_slots)
     return matches and stored is not None

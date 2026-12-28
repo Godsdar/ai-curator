@@ -27,7 +27,8 @@ class Settings(BaseSettings):
 
     login_window_seconds: int = Field(default=15 * 60, ge=1)
     login_max_failures_per_account: int = Field(default=5, ge=1)
-    login_max_failures_per_ip: int = Field(default=30, ge=1)
+    # Well above the size of a class: a whole school may sit behind one address.
+    login_max_failures_per_ip: int = Field(default=100, ge=1)
 
 
 @lru_cache

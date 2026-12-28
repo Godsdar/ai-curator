@@ -10,15 +10,30 @@ from pydantic import (
     Field,
     SecretStr,
     StringConstraints,
-    model_validator,
+    field_validator,
 )
+from pydantic_core import PydanticCustomError
 
+from app.core.text import human_name, storable
 from app.users.models import Role
 
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
-FullName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+FullName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(human_name),
+]
+
+
+def storable_secret(value: SecretStr) -> SecretStr:
+    storable(value.get_secret_value())
+    return value
+
+
 # The upper bound keeps a huge password from tying up the processor.
-NewPassword = Annotated[SecretStr, Field(min_length=12, max_length=128)]
+NewPassword = Annotated[
+    SecretStr, Field(min_length=12, max_length=128), AfterValidator(storable_secret)
+]
 
 
 class UserOut(BaseModel):
@@ -59,8 +74,10 @@ class UserUpdate(BaseModel):
     is_active: bool | None = None
     password: NewPassword | None = None
 
-    @model_validator(mode="after")
-    def reject_nulls(self) -> "UserUpdate":
-        if any(getattr(self, name) is None for name in self.model_fields_set):
-            raise ValueError("поле не может быть null")
-        return self
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_null(cls, value: object) -> object:
+        # Runs only for the fields that were sent.
+        if value is None:
+            raise PydanticCustomError("null_forbidden", "null is not allowed")
+        return value

@@ -27,8 +27,18 @@ class Base(DeclarativeBase):
     )
 
 
-def create_engine(url: str) -> AsyncEngine:
-    return create_async_engine(url, pool_pre_ping=True, pool_size=10, max_overflow=5)
+def create_engine(url: str, *, command_timeout: float | None = 10) -> AsyncEngine:
+    # hide_parameters: otherwise a database error would put emails and password hashes in the log.
+    # Timeouts: a database that hangs must not hang the whole site with it.
+    return create_async_engine(
+        url,
+        pool_pre_ping=True,
+        pool_size=10,
+        max_overflow=5,
+        pool_timeout=5,
+        hide_parameters=True,
+        connect_args={"timeout": 3, "command_timeout": command_timeout},
+    )
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

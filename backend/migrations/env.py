@@ -19,7 +19,8 @@ def run(connection: Connection) -> None:
 
 async def main() -> None:
     url = context.config.get_main_option("sqlalchemy.url") or str(get_settings().database_url)
-    engine = create_engine(url)
+    # A migration of a large table may take long, so it has no time limit.
+    engine = create_engine(url, command_timeout=None)
     async with engine.connect() as connection:
         await connection.run_sync(run)
         await connection.commit()

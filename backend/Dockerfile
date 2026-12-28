@@ -17,4 +17,6 @@ USER app
 # The port is not published, only Nginx can reach it. That is why the
 # X-Forwarded-For header can be trusted here: Nginx writes it itself.
 CMD ["uvicorn", "--factory", "app.main:create_app", "--host", "0.0.0.0", "--port", "8000", \
-     "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header"]
+     "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header", \
+     # Less than the 10 seconds Docker waits before it kills the process.
+     "--timeout-graceful-shutdown", "7"]

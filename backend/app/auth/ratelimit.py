@@ -6,6 +6,7 @@ anyone lock another person out just by entering a wrong password.
 
 import hashlib
 import logging
+import math
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -16,9 +17,18 @@ from app.core.errors import AppError
 logger = logging.getLogger(__name__)
 
 
+# A plain DECR would recreate an expired key below zero and without an expiry.
+_DECREASE = """
+for _, key in ipairs(KEYS) do
+  if tonumber(redis.call('GET', key) or '0') > 0 then redis.call('DECR', key) end
+end
+"""
+
+
 class LoginLimiter:
     def __init__(self, redis: Redis, settings: Settings) -> None:
         self._redis = redis
+        self._decrease = redis.register_script(_DECREASE)
         self._window = settings.login_window_seconds
         self._limits = (
             settings.login_max_failures_per_account,
@@ -27,7 +37,8 @@ class LoginLimiter:
 
     @staticmethod
     def _keys(email: str, ip: str) -> tuple[str, str]:
-        # The email in the key is hashed: Redis must not hold personal data.
+        # The email is hashed: keys show up in Redis tools and logs. The address stays readable
+        # to find the source of an attack, and disappears together with the window.
         account = hashlib.sha256(f"{email}|{ip}".encode()).hexdigest()
         return f"login:account:{account}", f"login:ip:{ip}"
 
@@ -53,22 +64,29 @@ class LoginLimiter:
         counters = zip(results[0::3], results[2::3], self._limits, strict=True)
         waits = [ttl for count, ttl, limit in counters if count > limit]
         if waits:
+            # A refused attempt never reached the password check. If it stayed in the counter,
+            # a class signing in at once would lock itself out for the whole window.
+            await self._give_back(*self._keys(email, ip))
+            seconds = max(1, *waits)
             raise AppError(
                 429,
                 "too_many_attempts",
-                "Слишком много попыток. Попробуйте позже",
-                headers={"Retry-After": str(max(1, *waits))},
+                f"Слишком много попыток. Попробуйте через {math.ceil(seconds / 60)} мин",
+                headers={"Retry-After": str(seconds)},
             )
 
     async def forget_success(self, email: str, ip: str) -> None:
         """A successful sign-in does not count: a whole class may share one IP."""
         account_key, ip_key = self._keys(email, ip)
         try:
-            async with self._redis.pipeline(transaction=True) as pipe:
-                pipe.delete(account_key)
-                pipe.decr(ip_key)
-                # If the key has expired, decr recreates it without an expiry. Set one.
-                pipe.expire(ip_key, self._window, nx=True)
-                await pipe.execute()
+            await self._redis.delete(account_key)
         except RedisError:
             logger.warning("Redis is unavailable, the sign-in counter was not reset")
+            return
+        await self._give_back(ip_key)
+
+    async def _give_back(self, *keys: str) -> None:
+        try:
+            await self._decrease(keys=keys)
+        except RedisError:
+            logger.warning("Redis is unavailable, the sign-in counter was not reduced")

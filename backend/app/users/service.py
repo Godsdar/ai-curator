@@ -41,7 +41,7 @@ async def create_user(db: AsyncSession, data: UserCreate, *, is_demo: bool = Fal
         # slip in between the two.
         await db.rollback()
         if "uq_users_email_lower" in str(exc.orig):
-            raise AppError(409, "email_taken", "Этот адрес уже занят") from exc
+            raise AppError(409, "email_taken", "Этот адрес уже занят", field="email") from exc
         raise
     await db.refresh(user)
     return user
@@ -51,6 +51,8 @@ async def update_user(
     db: AsyncSession, *, actor_id: uuid.UUID, user_id: uuid.UUID, data: UserUpdate
 ) -> User:
     changes = data.model_dump(exclude_unset=True, exclude={"password"})
+    # Hashing is slow, so it is done before any row is locked.
+    new_hash = await hash_password(data.password.get_secret_value()) if data.password else None
 
     loses_admin = changes.get("role", Role.ADMIN) != Role.ADMIN or changes.get("is_active") is False
     if loses_admin:
@@ -81,11 +83,11 @@ async def update_user(
 
     for name, value in changes.items():
         setattr(user, name, value)
-    if data.password is not None:
-        user.password_hash = await hash_password(data.password.get_secret_value())
+    if new_hash is not None:
+        user.password_hash = new_hash
 
     # Old sign-ins must not survive a password change or a block.
-    if data.password is not None or changes.get("is_active") is False:
+    if new_hash is not None or changes.get("is_active") is False:
         await revoke_all_sessions(db, user.id)
     await db.flush()
     return user

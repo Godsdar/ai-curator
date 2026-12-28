@@ -4,12 +4,13 @@ A new route missing from the table fails the test, so nobody forgets to decide w
 """
 
 import uuid
+from collections.abc import Iterable, Iterator
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from fastapi.routing import APIRoute
+from starlette.routing import Route
 
-from app.main import ROUTERS
 from app.users.models import Role
 from tests.conftest import Login, MakeClient, MakeUser
 
@@ -30,20 +31,25 @@ ACCESS: dict[tuple[str, str], set[str]] = {
 }
 
 
+def walk(routes: Iterable[Any]) -> Iterator[Route]:
+    """All routes of the application, including the ones inside connected routers."""
+    for route in routes:
+        router = getattr(route, "original_router", None)
+        if router is not None:
+            yield from walk(router.routes)
+        else:
+            yield route
+
+
 def test_every_route_is_in_the_table(running_app: FastAPI) -> None:
     schema = running_app.openapi()["paths"]
     documented = {(method.upper(), path) for path, item in schema.items() for method in item}
     assert documented == set(ACCESS)
 
     # A route hidden from the API docs must not slip past the table either.
-    declared = {
-        (method, route.path)
-        for router in ROUTERS
-        for route in router.routes
-        if isinstance(route, APIRoute)
-        for method in route.methods or ()
-    }
-    assert declared == set(ACCESS)
+    service = {"/api/docs", "/docs/oauth2-redirect", "/api/openapi.json"}
+    paths = {route.path for route in walk(running_app.routes)} - service
+    assert paths == {path for _, path in ACCESS}
 
 
 @pytest.mark.parametrize("who", sorted(ANYONE))

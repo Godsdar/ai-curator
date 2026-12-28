@@ -2,7 +2,9 @@ import asyncio
 import uuid
 
 import httpx
-from sqlalchemy import func, select
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cli import DEMO_USERS, seed_demo
@@ -41,6 +43,8 @@ async def test_email_is_unique_even_for_parallel_requests(
     admin = await login("admin@demo.example")
     responses = await asyncio.gather(*(admin.post("/api/admin/users", json=NEW) for _ in range(5)))
     assert sorted(r.status_code for r in responses) == [201, 409, 409, 409, 409]
+    refused = next(r for r in responses if r.status_code == 409)
+    assert refused.json()["error"]["fields"][0]["field"] == "email"
     count = select(func.count()).select_from(User).where(User.email == "new@demo.example")
     assert await db.scalar(count) == 1
 
@@ -139,6 +143,25 @@ async def test_list_filters_and_pages(login: Login, make_user: MakeUser) -> None
     assert page["total"] == 3
     assert len(page["items"]) == 2
     assert {u["role"] for u in page["items"]} == {"student"}
+
+    seen: list[str] = []
+    for offset in (0, 2):
+        page = (await admin.get(f"/api/admin/users?limit=2&offset={offset}")).json()
+        seen += [u["id"] for u in page["items"]]
+    assert len(set(seen)) == 4
+
+
+@pytest.mark.parametrize(
+    "change", ["UPDATE users SET email = upper(email)", "UPDATE users SET role = 'boss'"]
+)
+async def test_database_rejects_bad_values(
+    change: str, make_user: MakeUser, db: AsyncSession
+) -> None:
+    """The last line of defence, for code that forgets to validate."""
+    await make_user(Role.STUDENT)
+    with pytest.raises(IntegrityError):
+        await db.execute(text(change))
+    await db.rollback()
 
 
 async def test_demo_seed_is_repeatable_and_marked(db: AsyncSession) -> None:

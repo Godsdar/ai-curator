@@ -5,10 +5,14 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import ValidationError
+from sqlalchemy import text
 
+from app import cli
 from app.core.config import Settings
+from app.core.db import create_engine
 from app.core.logging import JsonFormatter
 from app.core.middleware import RequestContextMiddleware
+from app.main import create_app
 
 
 def test_missing_setting_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -64,3 +68,61 @@ async def test_crash_returns_500_without_details() -> None:
     assert response.status_code == 500
     assert "секретная" not in response.text
     assert response.json()["error"]["request_id"] == response.headers["x-request-id"]
+
+
+async def test_database_outage_is_a_short_503(settings: Settings) -> None:
+    dead = {"database_url": "postgresql+asyncpg://nobody@127.0.0.1:1/nothing"}
+    app = create_app(Settings.model_validate(settings.model_dump() | dead))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app),
+            base_url="https://school.example",
+            headers={"Origin": "https://school.example"},
+        ) as client,
+    ):
+        body = {"email": "nobody@demo.example", "password": "x"}
+        response = await client.post("/api/auth/login", json=body)
+        ready = await client.get("/api/health/ready")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "unavailable"
+    assert (ready.status_code, ready.json()["postgres"]) == (503, "error")
+
+
+async def test_hanging_database_does_not_hang_the_request(settings: Settings) -> None:
+    engine = create_engine(str(settings.database_url), command_timeout=0.2)
+    with pytest.raises(TimeoutError):
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT pg_sleep(5)"))
+    await engine.dispose()
+
+
+def test_api_docs_are_closed_in_production(settings: Settings) -> None:
+    app = create_app(settings.model_copy(update={"env": "prod"}))
+    assert app.openapi_url is None
+    assert app.docs_url is None
+
+
+def test_demo_data_is_refused_in_production(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prod = settings.model_copy(update={"env": "prod"})
+    monkeypatch.setattr(cli, "get_settings", lambda: prod)
+    monkeypatch.setattr(cli, "_run", lambda *_: pytest.fail("reached the database"))
+    monkeypatch.setenv("DEMO_PASSWORD", "не-важно-какой-123")
+    monkeypatch.setattr("sys.argv", ["cli", "seed-demo"])
+    with pytest.raises(SystemExit, match="production"):
+        cli.main()
+
+
+def test_mistyped_administrator_password_is_refused(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    typed = iter(["первый-пароль-123", "другой-пароль-123"])
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli, "_run", lambda *_: pytest.fail("reached the database"))
+    monkeypatch.setattr("getpass.getpass", lambda _: next(typed))
+    argv = ["cli", "create-admin", "--email", "a@demo.example", "--name", "Демо"]
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit, match="do not match"):
+        cli.main()
