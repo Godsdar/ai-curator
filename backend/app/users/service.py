@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,11 +14,18 @@ from app.users.schemas import UserCreate, UserUpdate
 
 
 async def list_users(
-    db: AsyncSession, *, role: Role | None, limit: int, offset: int
+    db: AsyncSession, *, role: Role | None, q: str = "", limit: int, offset: int
 ) -> tuple[list[User], int]:
     query = select(User)
     if role is not None:
         query = query.where(User.role == role)
+    if q := q.strip():
+        query = query.where(
+            or_(
+                User.full_name.icontains(q, autoescape=True),
+                User.email.icontains(q, autoescape=True),
+            )
+        )
     total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
     page = query.order_by(User.created_at.desc(), User.id).limit(limit).offset(offset)
     return list(await db.scalars(page)), total

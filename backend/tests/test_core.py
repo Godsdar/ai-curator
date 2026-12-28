@@ -16,7 +16,7 @@ from app.main import create_app
 
 
 def test_missing_setting_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("APP_DATABASE_URL", "APP_REDIS_URL", "APP_ALLOWED_ORIGINS"):
+    for name in ("APP_DATABASE_URL", "APP_REDIS_URL", "APP_ALLOWED_ORIGINS", "APP_STORAGE_DIR"):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(ValidationError) as caught:
         Settings()
@@ -24,6 +24,7 @@ def test_missing_setting_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
         "database_url",
         "redis_url",
         "allowed_origins",
+        "storage_dir",
     }
 
 

@@ -6,6 +6,9 @@ from alembic import context
 from sqlalchemy import Connection
 
 import app.auth.models
+import app.courses.models
+import app.materials.models
+import app.messaging.models
 import app.users.models  # noqa: F401  models must be loaded into Base.metadata
 from app.core.config import get_settings
 from app.core.db import Base, create_engine

@@ -2,9 +2,11 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query
+from pydantic import AfterValidator
 
 from app.auth.deps import AdminUser
 from app.core.db import Db
+from app.core.text import storable
 from app.users import service
 from app.users.models import Role
 from app.users.schemas import UserCreate, UserOut, UserPage, UserUpdate
@@ -17,10 +19,11 @@ async def list_users(
     _: AdminUser,
     db: Db,
     role: Role | None = None,
+    q: Annotated[str, Query(max_length=200), AfterValidator(storable)] = "",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> UserPage:
-    users, total = await service.list_users(db, role=role, limit=limit, offset=offset)
+    users, total = await service.list_users(db, role=role, q=q, limit=limit, offset=offset)
     return UserPage(items=[UserOut.model_validate(u) for u in users], total=total)
 
 

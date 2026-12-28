@@ -8,7 +8,8 @@ RUN uv sync --locked --no-dev
 FROM python:3.13-slim-trixie
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-RUN useradd --system --no-create-home app
+# A new volume takes the owner of the folder it is mounted over.
+RUN useradd --system --no-create-home app && install -d -o app /data/materials
 COPY --from=build /app/.venv .venv
 COPY alembic.ini ./
 COPY migrations migrations

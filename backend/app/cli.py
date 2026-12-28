@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.errors import AppError
+from app.demo.course import seed_course
+from app.materials.storage import FileStorage
 from app.users.models import Role, User
 from app.users.schemas import UserCreate
 from app.users.service import create_user
@@ -74,6 +76,9 @@ def main() -> None:
 
         async def action(db: AsyncSession) -> None:
             print(f"Demo users created: {await seed_demo(db, password)}")
+            storage = FileStorage(settings.storage_dir)
+            created = await seed_course(db, storage, limit=settings.max_upload_bytes)
+            print("Demo course created" if created else "The demo course already exists")
     else:
         # Ask for the password: arguments are visible in shell history and the process list.
         password = getpass.getpass("Password (at least 12 characters): ")

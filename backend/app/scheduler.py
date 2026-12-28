@@ -1,0 +1,98 @@
+"""Publishes events from the outbox and finds stuck tasks: python -m app.scheduler."""
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
+
+import aio_pika
+from sqlalchemy import delete, func, select
+
+from app.core.config import MessagingSettings, get_settings
+from app.core.db import create_engine, create_session_factory
+from app.core.logging import configure_logging
+from app.materials.processing import Sessions, recover_stuck
+from app.messaging.broker import RetryPolicy, declare, publish
+from app.messaging.models import OutboxEvent
+from app.messaging.topics import PROCESS_MATERIAL
+from app.worker import stop_on_signal
+
+logger = logging.getLogger(__name__)
+POLL_SECONDS = 1.0
+HOUSEKEEPING_SECONDS = 60.0
+# Longer than all attempts with their pauses, so a live task is never taken for a dead one.
+PROCESSING_TOO_LONG = timedelta(minutes=30)
+QUEUED_TOO_LONG = timedelta(hours=1)
+KEEP_PUBLISHED = timedelta(days=7)
+
+
+async def publish_pending(
+    sessions: Sessions, send: Callable[[OutboxEvent], Awaitable[None]], *, limit: int = 100
+) -> int:
+    """Marks an event after the broker has confirmed it. A crash in between means a repeat."""
+    sent = 0
+    async with sessions() as db:
+        events = await db.scalars(
+            select(OutboxEvent)
+            .where(OutboxEvent.published_at.is_(None))
+            .order_by(OutboxEvent.created_at)
+            .limit(limit)
+            # A second scheduler started by mistake takes other rows.
+            .with_for_update(skip_locked=True)
+        )
+        try:
+            for event in events:
+                await send(event)
+                event.published_at = func.now()
+                sent += 1
+        finally:
+            # If the broker fails in the middle, the ones already sent stay marked.
+            await db.commit()
+    return sent
+
+
+async def housekeeping(sessions: Sessions) -> None:
+    failed, requeued = await recover_stuck(
+        sessions, processing=PROCESSING_TOO_LONG, queued=QUEUED_TOO_LONG
+    )
+    if failed or requeued:
+        logger.warning("stuck tasks found", extra={"failed": failed, "requeued": requeued})
+    async with sessions() as db:
+        await db.execute(
+            delete(OutboxEvent).where(OutboxEvent.published_at < func.now() - KEEP_PUBLISHED)
+        )
+        await db.commit()
+
+
+async def main() -> None:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    stop = stop_on_signal()
+    engine = create_engine(str(settings.database_url))
+    sessions = create_session_factory(engine)
+    url = str(MessagingSettings().rabbitmq_url)
+    async with await aio_pika.connect_robust(
+        url, client_properties={"connection_name": "scheduler"}
+    ) as connection:
+        channel = await connection.channel()
+        await declare(channel, PROCESS_MATERIAL, RetryPolicy())
+        logger.info("publishing events")
+        cleaned = float("-inf")
+        while not stop.is_set():
+            try:
+                await publish_pending(sessions, lambda event: publish(channel, event))
+                if time.monotonic() - cleaned > HOUSEKEEPING_SECONDS:
+                    await housekeeping(sessions)
+                    cleaned = time.monotonic()
+            except Exception as exc:
+                # The database or the broker is down. Events stay in the table until it is back.
+                logger.error("events are waiting", extra={"reason": type(exc).__name__})
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), POLL_SECONDS)
+    await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

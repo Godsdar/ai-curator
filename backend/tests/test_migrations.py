@@ -1,6 +1,7 @@
 from alembic import command
 from testcontainers.community.postgres import PostgresContainer
 
+from app.core.db import Base
 from tests.conftest import alembic_config
 
 
@@ -29,7 +30,7 @@ def test_migrations_go_up_down_up_and_match_models(postgres: PostgresContainer) 
         return set(output.decode().split())
 
     command.upgrade(config, "head")
-    assert tables() == {"alembic_version", "users", "sessions"}
+    assert tables() == {"alembic_version", *Base.metadata.tables}
     command.downgrade(config, "base")
     assert tables() == {"alembic_version"}
     command.upgrade(config, "head")

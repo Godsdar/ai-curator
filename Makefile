@@ -9,7 +9,7 @@ up:
 	@docker compose up --build --wait || { echo; echo "Last lines of the migration log:"; \
 		docker compose logs --no-log-prefix --tail 5 migrate; exit 1; }
 
-# Create demo users
+# Create demo users and the demo course
 demo:
 	docker compose run --rm demo
 
@@ -18,7 +18,7 @@ down:
 	docker compose down
 
 logs:
-	docker compose logs --follow api migrate
+	docker compose logs --follow api worker scheduler migrate
 
 # Linters, types, tests and build. CI also starts the stack and looks for secrets.
 check: check-backend check-frontend

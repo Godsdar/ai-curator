@@ -13,11 +13,14 @@ from app.core.db import create_engine, create_session_factory
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import OriginCheckMiddleware, RequestContextMiddleware
+from app.courses.router import router as courses_router
+from app.materials.router import router as materials_router
+from app.materials.storage import FileStorage
 from app.users.router import router as users_router
 
 # Each router declares the full /api/... prefix itself: then the path template in logs
 # and metrics is complete, without reaching into FastAPI internals.
-ROUTERS = (health.router, auth_router, users_router)
+ROUTERS = (health.router, auth_router, users_router, courses_router, materials_router)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -30,6 +33,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redis = Redis.from_url(str(settings.redis_url), socket_timeout=1, socket_connect_timeout=1)
         app.state.session_factory = create_session_factory(engine)
         app.state.redis = redis
+        app.state.storage = FileStorage(settings.storage_dir)
         yield
         await redis.aclose()
         await engine.dispose()
