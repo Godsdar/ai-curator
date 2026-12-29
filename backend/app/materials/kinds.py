@@ -1,7 +1,10 @@
-"""The type of a file by its content. The name and Content-Type come from the user."""
+"""The type of a file by its content. The name and Content-Type come from the user.
+
+Runs in the API, so it must need little memory for any file.
+"""
 
 import codecs
-import zipfile
+import mmap
 from pathlib import Path
 
 from app.materials.models import Kind
@@ -23,16 +26,20 @@ def detect(path: Path, name: str) -> Kind | None:
 
 
 def _is_docx(path: Path) -> bool:
-    try:
-        # Reads only the list of files, nothing is unpacked here.
-        with zipfile.ZipFile(path) as archive:
-            return "word/document.xml" in archive.namelist()
-    except (zipfile.BadZipFile, ValueError, NotImplementedError):
-        return False
+    # File names inside an archive are not compressed. Opening the archive would take much more
+    # memory: twenty megabytes can hold hundreds of thousands of names. The worker opens it later.
+    with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        return data.find(b"word/document") != -1
 
 
 def _is_text(path: Path) -> bool:
+    decoder = codecs.getincrementaldecoder("utf-8")()
     try:
-        return "\x00" not in path.read_text(encoding="utf-8")
+        with path.open("rb") as file:
+            while part := file.read(64 * 1024):
+                if "\x00" in decoder.decode(part):
+                    return False
+        decoder.decode(b"", final=True)
     except UnicodeDecodeError:
         return False
+    return True

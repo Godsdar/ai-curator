@@ -12,8 +12,8 @@ from pathlib import Path
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.materials.chunks import split
-from app.materials.extract import Block, ExtractError
+from app.materials.chunks import Fragment
+from app.materials.extract import ExtractError
 from app.materials.models import Chunk, Kind, Material, Status
 from app.materials.storage import FileStorage
 from app.messaging.outbox import add_event
@@ -21,7 +21,6 @@ from app.messaging.topics import PROCESS_MATERIAL
 
 logger = logging.getLogger(__name__)
 Sessions = async_sessionmaker[AsyncSession]
-ACTIVE = (Status.QUEUED, Status.PROCESSING)
 BACKEND = Path(__file__).resolve().parents[2]
 
 
@@ -35,7 +34,7 @@ async def process_material(
     """
     async with sessions() as db:
         material = await _lock(db, material_id)
-        if material is None or material.status not in ACTIVE:
+        if material is None or not _is_unfinished(material):
             # Deleted, or a second copy of an event that has been handled already.
             logger.info("nothing to process", extra={"material_id": material_id})
             return
@@ -45,8 +44,7 @@ async def process_material(
 
     # No database connection is held here: this is the slow part.
     try:
-        blocks = await extract_in_subprocess(path, kind, seconds)
-        fragments = await asyncio.to_thread(split, blocks)
+        fragments = await extract_in_subprocess(path, kind, seconds)
     except ExtractError as exc:
         logger.info("cannot be read", extra={"material_id": material_id, "error": exc.code})
         await mark_failed(sessions, material_id, exc.code)
@@ -54,7 +52,7 @@ async def process_material(
 
     async with sessions() as db:
         material = await _lock(db, material_id)
-        if material is None or material.status not in ACTIVE:
+        if material is None or not _is_unfinished(material):
             return
         await db.execute(delete(Chunk).where(Chunk.material_id == material.id))
         db.add_all(
@@ -78,7 +76,7 @@ async def process_material(
 async def mark_failed(sessions: Sessions, material_id: uuid.UUID, code: str) -> None:
     async with sessions() as db:
         material = await _lock(db, material_id)
-        if material is not None and material.status in ACTIVE:
+        if material is not None and _is_unfinished(material):
             _set_status(material, Status.FAILED, code)
             await db.commit()
 
@@ -126,7 +124,7 @@ async def recover_stuck(
     return counts
 
 
-async def extract_in_subprocess(path: Path, kind: Kind, seconds: int) -> list[Block]:
+async def extract_in_subprocess(path: Path, kind: Kind, seconds: int) -> list[Fragment]:
     try:
         await asyncio.to_thread(_open, path)
     except FileNotFoundError:
@@ -135,14 +133,14 @@ async def extract_in_subprocess(path: Path, kind: Kind, seconds: int) -> list[Bl
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
-        "app.materials.extract",
+        "app.materials.reader",
         str(path),
         kind,
         str(seconds),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
         cwd=BACKEND,
-        # Nothing of ours: the settings of the worker contain passwords.
+        # Nothing of ours: the settings of the worker contain passwords. See also core/process.py.
         env={"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1"},
     )
     try:
@@ -164,12 +162,21 @@ async def extract_in_subprocess(path: Path, kind: Kind, seconds: int) -> list[Bl
         if reason := result.get("reason"):
             logger.warning("the reader has failed", extra={"reason": reason})
         raise ExtractError(result["error"])
-    return [Block(**block) for block in result["blocks"]]
+    return [Fragment(**fragment) for fragment in result["fragments"]]
 
 
 def _open(path: Path) -> None:
     with path.open("rb") as file:
         file.read(1)
+
+
+def _is_unfinished(material: Material) -> bool:
+    # The scheduler may give up on a file whose event is still in a long queue. If the event
+    # arrives after all, it is handled as usual.
+    return (
+        material.status in {Status.QUEUED, Status.PROCESSING}
+        or material.error_code == "interrupted"
+    )
 
 
 async def _lock(db: AsyncSession, material_id: uuid.UUID) -> Material | None:

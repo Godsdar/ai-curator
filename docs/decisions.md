@@ -220,23 +220,25 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 
 ## D27. Files are read in a separate process
 
-- **Decision.** The worker starts a child process for each file. It gets 60 seconds, 1 GB of memory, no passwords in its environment, and a volume that is read only. Limits: 1,000 pages, 3 million characters, 200 MB unpacked.
+- **Decision.** The worker starts a child process for each file. It gets 60 seconds, 1 GB of memory, no passwords in its environment, and a volume that is read only. Limits: 1,000 pages, 3 million characters, 10,000 fragments, 200 MB unpacked, 200 characters per heading.
 - **Options.** Read the file inside the worker; run a separate container for each file.
 - **Why.** A PDF is untrusted input, and the libraries that read it are large. A file that hangs or eats the memory now ends with an error on that file, not with a dead worker. A Python thread cannot be stopped by a timeout, a process can.
+- **An empty environment was not enough.** The child runs as the same user, so it could read the worker's passwords from `/proc/<pid>/environ`. The worker now forbids that with `prctl(PR_SET_DUMPABLE, 0)`; in the container the child gets `PermissionError`.
+- **Why headings and fragments have limits.** Every fragment repeats the headings above it. A 110 KB file with one huge heading took the worker to 956 MB. After the limit, a similar file peaked at 93 MB.
 - **Downsides.** About 0.2 seconds per file, almost all of it the start of the process (measured in the container). The child process still has network access and could read the other files in the volume. The memory limit works on Linux, not on macOS.
 
 ## D28. No table of processed events yet
 
-- **Decision.** Processing a file twice gives the same result: the row is locked, all fragments are replaced in one transaction, and an event for a finished or deleted file does nothing. `processed_events` from the plan is not created.
+- **Decision.** Processing a file twice gives the same result: the row is locked, all fragments are replaced in one transaction, and an event for a finished or deleted file does nothing. The only exception is a file that the scheduler gave up on (D29): its late event is handled as usual. `processed_events` from the plan is not created.
 - **Options.** Store the id of every handled event.
 - **Why.** The table would protect against a repeat, but here a repeat is harmless. It becomes necessary when an action cannot be undone, such as a message in Telegram or a deal in the CRM, so it moves to stage 6.
 - **Downsides.** A repeat costs the time of reading the file again.
 
 ## D29. The scheduler looks for stuck files
 
-- **Decision.** Once a minute: a file that has been processing for over 30 minutes becomes failed, and the teacher can retry it. A file that has been waiting for over an hour gets a new event.
+- **Decision.** Once a minute: a file that has been processing for over 30 minutes becomes failed, and the teacher can retry it. A file that has been waiting for over 20 minutes gets a new event.
 - **Options.** Trust the queue.
-- **Why.** The queue and the database are two systems. If the broker loses its disk, or a worker is killed on its last attempt, nothing else would ever change the status, and the teacher would wait forever.
+- **Why.** The queue and the database are two systems. If the broker loses its disk, or a worker is killed on its last attempt, nothing else would ever change the status, and the teacher would wait forever. A database outage longer than all five attempts has the same effect: the message goes to the dead letters, and the status stays "queued".
 - **Downsides.** Both times are guesses. An extra event is possible, D28 makes it safe.
 
 ## D30. Vectors move to stage 3
@@ -252,3 +254,10 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Why.** Nothing uses these fields. The index version comes in stage 3 with the cache that needs it.
 - **Added beyond the plan.** `GET /courses/{id}/people` and a search in the list of users: without them an administrator cannot enrol anyone from the interface.
 - **Downsides.** A lesson created by mistake stays in the list as a draft.
+
+## D32. The type check in the API does not open archives
+
+- **Decision.** The API looks for the name `word/document` in the bytes of a DOCX and does not read the list of files. Text is checked in pieces of 64 KB. The worker opens the file properly later.
+- **Options.** `zipfile` in the API; no check of the content before the queue.
+- **Why.** A 20 MB archive can list 400,000 files. Ten such uploads at once took the API to 1,318 MB and slowed the health check to 1.06 seconds. Now the same test peaks at 285 MB and 0.02 seconds.
+- **Downsides.** An archive that only contains these bytes passes the check. The worker then marks it as a broken file.

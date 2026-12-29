@@ -1,23 +1,16 @@
-"""Text extraction. Runs as a separate process: python -m app.materials.extract FILE KIND.
+"""Text extraction from PDF, DOCX and Markdown. Runs in the reader process, see reader.py."""
 
-A file comes from outside and the libraries that read it are large. In a process of its own
-a harmful file can be stopped by time and memory, and has no access to the database password.
-Decision D27. The result goes to standard output as JSON.
-"""
-
-import json
 import re
-import resource
-import sys
 import zipfile
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-MEMORY_LIMIT = 1024 * 1024 * 1024
 MAX_PAGES = 1000
 MAX_UNPACKED = 200 * 1024 * 1024
 MAX_TEXT = 3_000_000
+MAX_HEADING = 200
 
 
 class ExtractError(Exception):
@@ -46,7 +39,7 @@ def extract(path: Path, kind: str) -> list[Block]:
         if total > MAX_TEXT:
             raise ExtractError("too_much_text")
         if text:
-            blocks.append(Block(text, [clean(h) for h in block.heading_path], block.page))
+            blocks.append(Block(text, block.heading_path, block.page))
     if not any(char.isalnum() for block in blocks for char in block.text):
         raise ExtractError("no_text")
     return blocks
@@ -84,53 +77,75 @@ def read_docx(path: Path) -> Iterator[Block]:
         # A few kilobytes can unpack into gigabytes. zipfile reads no more than the declared size.
         if sum(entry.file_size for entry in archive.infolist()) > MAX_UNPACKED:
             raise ExtractError("too_much_text")
-    headings: list[str] = []
-    for item in docx.Document(str(path)).iter_inner_content():
-        if isinstance(item, Table):
-            rows = (" | ".join(cell.text.strip() for cell in row.cells) for row in item.rows)
-            yield Block("\n".join(rows), list(headings))
-            continue
-        style = item.style.name if item.style is not None else None
-        if level := re.fullmatch(r"Heading (\d)", style or ""):
-            headings = [*headings[: int(level[1]) - 1], item.text]
-        else:
-            yield Block(item.text, list(headings))
+    document = docx.Document(str(path))
+    _reveal_hidden_text(document.element.body)
+
+    def items() -> Iterator[tuple[int, str]]:
+        for item in document.iter_inner_content():
+            if isinstance(item, Table):
+                rows = (" | ".join(cell.text.strip() for cell in row.cells) for row in item.rows)
+                yield 0, "\n".join(rows)
+                continue
+            style = item.style.name if item.style is not None else None
+            level = re.fullmatch(r"Heading (\d)", style or "")
+            yield int(level[1]) if level else 0, item.text
+
+    return _with_headings(items())
+
+
+def _reveal_hidden_text(body: Any) -> None:
+    """python-docx skips text added in the review mode and text inside form fields."""
+    contents = (
+        './/w:sdt[not(.//w:docPartGallery[@w:val="Table of Contents"])]/w:sdtContent'
+        " | .//w:ins | .//w:moveTo"
+    )
+    for wrapper in body.xpath(contents):
+        outer = wrapper.getparent() if wrapper.tag.endswith("}sdtContent") else wrapper
+        for child in list(wrapper):
+            outer.addprevious(child)
 
 
 def read_markdown(path: Path) -> Iterator[Block]:
     from markdown_it import MarkdownIt
 
     source = path.read_text(encoding="utf-8-sig")
-    lines = source.splitlines()
+    # Not splitlines(): it also splits at rare characters such as U+2028, the parser does not,
+    # and all line numbers after such a character would be wrong.
+    lines = source.split("\n")
     tokens = MarkdownIt("commonmark").enable("table").parse(source)
-    headings: list[str] = []
-    for index, token in enumerate(tokens):
-        if token.level != 0 or token.map is None:
+
+    def items() -> Iterator[tuple[int, str]]:
+        for index, token in enumerate(tokens):
+            if token.level != 0 or token.map is None:
+                continue
+            if token.type == "heading_open":
+                yield int(token.tag[1]), tokens[index + 1].content
+            else:
+                # The source lines, not rendered text: code, lists and tables stay as written.
+                yield 0, "\n".join(lines[token.map[0] : token.map[1]])
+
+    return _with_headings(items())
+
+
+def _with_headings(items: Iterator[tuple[int, str]]) -> Iterator[Block]:
+    """Gives every piece of text the headings above it. Level 0 is text, the others are headings."""
+    path: list[tuple[int, str]] = []
+    # The last heading has nothing under it yet. If that stays so, the heading itself is the text.
+    is_bare = False
+    for level, text in items:
+        text = clean(text)
+        if not text:
             continue
-        if token.type == "heading_open":
-            headings = [*headings[: int(token.tag[1]) - 1], tokens[index + 1].content]
-        else:
-            # The source lines, not rendered text: code, lists and tables stay as written.
-            yield Block("\n".join(lines[token.map[0] : token.map[1]]), list(headings))
-
-
-def main() -> None:
-    path, kind, seconds = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
-    resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 1))
-    if sys.platform == "linux":  # macOS does not support this limit
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT, MEMORY_LIMIT))
-    try:
-        result: dict[str, object] = {"blocks": [asdict(block) for block in extract(path, kind)]}
-    except ExtractError as exc:
-        result = {"error": exc.code}
-    except MemoryError:
-        result = {"error": "too_much_text"}
-    except Exception as exc:
-        # Broken files make the libraries fail in many ways. The type goes to the log, the
-        # message does not: it may quote the document.
-        result = {"error": "broken_file", "reason": type(exc).__name__}
-    sys.stdout.write(json.dumps(result))
-
-
-if __name__ == "__main__":
-    main()
+        if level == 0:
+            is_bare = False
+            yield Block(text, [title for _, title in path])
+            continue
+        if is_bare and level <= path[-1][0]:
+            yield Block(path[-1][1], [title for _, title in path[:-1]])
+        while path and path[-1][0] >= level:
+            path.pop()
+        # Every fragment repeats its headings, so a huge one would multiply.
+        path.append((level, text[:MAX_HEADING]))
+        is_bare = True
+    if is_bare:
+        yield Block(path[-1][1], [title for _, title in path[:-1]])

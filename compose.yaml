@@ -96,6 +96,8 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
+    # The reader process has its own limit of 1 GB, this one covers both.
+    mem_limit: 1536m
     # Longer than the time limit for one file, so that stopping does not waste an attempt.
     stop_grace_period: 70s
     restart: unless-stopped

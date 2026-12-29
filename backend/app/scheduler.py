@@ -25,7 +25,7 @@ POLL_SECONDS = 1.0
 HOUSEKEEPING_SECONDS = 60.0
 # Longer than all attempts with their pauses, so a live task is never taken for a dead one.
 PROCESSING_TOO_LONG = timedelta(minutes=30)
-QUEUED_TOO_LONG = timedelta(hours=1)
+QUEUED_TOO_LONG = timedelta(minutes=20)
 KEEP_PUBLISHED = timedelta(days=7)
 
 

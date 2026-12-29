@@ -14,11 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.cli import seed_demo
 from app.core.config import Settings
 from app.demo.course import seed_course
-from app.materials import processing
+from app.materials import processing, service
 from app.materials.extract import ExtractError
 from app.materials.models import Chunk, Kind, Material, Status
 from app.materials.processing import process_material, recover_stuck
+from app.materials.service import Upload
 from app.messaging.models import OutboxEvent
+from app.users.models import User
 from tests.conftest import PASSWORD, Login, MakeUser
 from tests.school import FILES, Class, make_class, upload
 
@@ -86,6 +88,33 @@ async def test_file_and_event_are_saved_together(
     assert await db.scalar(select(func.count()).select_from(Material)) == 1  # the one in Class
     assert await events(db) == []
     assert list(settings.storage_dir.iterdir()) == []
+
+
+async def test_lost_answer_to_a_commit_keeps_the_file(
+    app: FastAPI, mine: Class, db: AsyncSession, settings: Settings
+) -> None:
+    async def body() -> AsyncIterator[bytes]:
+        yield TEXT
+
+    async with app.state.session_factory() as session:
+        user = await session.scalar(select(User).where(User.email == mine.teacher))
+        real = session.commit
+
+        async def commit_then_break() -> None:
+            await real()
+            if session.info.setdefault("commits", 0):
+                raise TimeoutError
+            session.info["commits"] += 1
+
+        session.commit = commit_then_break
+        file = Upload("lost.md", body())
+        with pytest.raises(TimeoutError):
+            await service.upload(
+                session, app.state.storage, user, mine.lesson.id, file, limit=10_000
+            )
+    key = await db.scalar(select(Material.storage_key).where(Material.original_name == "lost.md"))
+    assert key is not None
+    assert [file.name for file in settings.storage_dir.iterdir()] == [key]
 
 
 async def test_same_file_is_added_once_even_at_the_same_moment(
@@ -298,6 +327,10 @@ async def test_stuck_tasks_are_found(app: FastAPI, mine: Class, db: AsyncSession
     assert await put(Status.QUEUED, 59) == (0, 0)
     assert await put(Status.PROCESSING, 31) == (1, 0)
     assert await db.scalar(select(Material.error_code)) == "interrupted"
+    # The event was only late: it still brings the file to the end.
+    app.state.storage.path(mine.material.storage_key).write_bytes(TEXT)
+    await process(app, str(mine.material.id))
+    assert await db.scalar(select(Material.status)) == Status.READY
     assert await put(Status.QUEUED, 61) == (0, 1)
     assert await recover_stuck(sessions, **limits) == (0, 0)
     assert len(await events(db)) == 1

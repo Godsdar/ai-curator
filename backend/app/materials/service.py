@@ -68,7 +68,7 @@ async def upload(
         await db.flush()
         await db.refresh(material)
         _ask_to_process(db, material)
-        await db.commit()
+        await db.flush()
     except IntegrityError as exc:
         await storage.delete(key)
         if "uq_materials_lesson_id_sha256" in str(exc.orig):
@@ -78,6 +78,8 @@ async def upload(
         # Includes a browser that went away: without a database row nobody would find the file.
         await storage.delete(key)
         raise
+    # Outside of the try: if the answer to a commit is lost, the row may exist, so the file stays.
+    await db.commit()
     return material
 
 

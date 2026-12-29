@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -100,12 +101,12 @@ async def stand(
             await channel.queue_delete(name)
 
 
-def failing(times: int) -> tuple[Callable[..., Any], list[int]]:
+def failing(times: int) -> tuple[Callable[..., Any], list[float]]:
     """Processing with temporary errors, as if the disk or the database went away."""
-    calls: list[int] = []
+    calls: list[float] = []
 
     async def process(*args: Any, **options: Any) -> None:
-        calls.append(1)
+        calls.append(time.monotonic())
         if len(calls) <= times:
             raise OSError("the disk is not available")
         await process_material(*args, **options)
@@ -128,6 +129,9 @@ async def test_temporary_error_is_retried(stand: Stand, monkeypatch: pytest.Monk
         await stand.publish_all()
         await stand.wait_for(("ready", None))
     assert len(calls) == 3
+    # The pause grows. A little less is allowed for the way of the message.
+    assert calls[1] - calls[0] > 0.09
+    assert calls[2] - calls[1] > 0.18
 
 
 async def test_file_waiting_for_a_retry_is_shown_as_queued(

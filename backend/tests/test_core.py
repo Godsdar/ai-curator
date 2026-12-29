@@ -143,3 +143,18 @@ def test_every_process_knows_all_tables(module: str) -> None:
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)  # noqa: S603
     assert run.returncode == 0, run.stderr
     assert run.stdout.split() == sorted(Base.metadata.tables)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS has no /proc")
+@pytest.mark.parametrize("is_hidden", [False, True])
+def test_child_cannot_read_our_environment(is_hidden: bool) -> None:
+    child = "import os; open(f'/proc/{os.getppid()}/environ').read()"
+    code = (
+        "import subprocess, sys\n"
+        "from app.core.process import hide_from_children\n"
+        f"if {is_hidden}: hide_from_children()\n"
+        f"sys.exit(subprocess.run([sys.executable, '-c', {child!r}]).returncode)"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)  # noqa: S603
+    assert (run.returncode != 0) == is_hidden
+    assert ("PermissionError" in run.stderr) == is_hidden
