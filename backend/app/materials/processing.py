@@ -1,4 +1,4 @@
-"""Turns an uploaded file into fragments. Runs in the worker."""
+"""Turns an uploaded file into fragments with vectors. Runs in the worker."""
 
 import asyncio
 import json
@@ -12,6 +12,7 @@ from pathlib import Path
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.llm.base import Embedder
 from app.materials.chunks import Fragment
 from app.materials.extract import ExtractError
 from app.materials.models import Chunk, Kind, Material, Status
@@ -25,7 +26,12 @@ BACKEND = Path(__file__).resolve().parents[2]
 
 
 async def process_material(
-    sessions: Sessions, storage: FileStorage, material_id: uuid.UUID, *, seconds: int
+    sessions: Sessions,
+    storage: FileStorage,
+    embedder: Embedder,
+    material_id: uuid.UUID,
+    *,
+    seconds: int,
 ) -> None:
     """Safe to run twice for one event: fragments are replaced as a whole.
 
@@ -49,6 +55,10 @@ async def process_material(
         logger.info("cannot be read", extra={"material_id": material_id, "error": exc.code})
         await mark_failed(sessions, material_id, exc.code)
         return
+    # The headings give a fragment its subject: "It is slower" says nothing without them.
+    vectors = await embedder.embed(
+        ["\n".join([" / ".join(f.heading_path), f.text]).strip() for f in fragments]
+    )
 
     async with sessions() as db:
         material = await _lock(db, material_id)
@@ -65,8 +75,10 @@ async def process_material(
                 heading_path=fragment.heading_path,
                 page_from=fragment.page_from,
                 page_to=fragment.page_to,
+                embedding=vector,
+                embedding_model=embedder.model,
             )
-            for number, fragment in enumerate(fragments, 1)
+            for number, (fragment, vector) in enumerate(zip(fragments, vectors, strict=True), 1)
         )
         _set_status(material, Status.READY)
         await db.commit()

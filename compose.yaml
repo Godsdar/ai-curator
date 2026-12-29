@@ -8,6 +8,17 @@ x-backend-env: &backend-env
   APP_ALLOWED_ORIGINS: '["${PUBLIC_ORIGIN:?is not set, run "make env"}"]'
   APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-true}
   APP_STORAGE_DIR: /data/materials
+  # Without the key only the local model can be chosen.
+  APP_ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  APP_OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+  APP_OLLAMA_MODELS: '["${OLLAMA_MODEL:-gemma4:12b-it-qat}"]'
+  APP_DAILY_COST_LIMIT_USD: ${DAILY_COST_LIMIT_USD:-5}
+  APP_MIN_SIMILARITY: ${MIN_SIMILARITY:-0.5}
+
+# Ollama runs on the computer itself, where it can use the graphics card. Decision D15.
+# Docker Desktop knows this name, Linux needs the line.
+x-hosts: &hosts
+  - "host.docker.internal:host-gateway"
 
 # The API does not get this address: it writes events to the database, not to the broker.
 x-queue-env: &queue-env
@@ -70,6 +81,7 @@ services:
     image: ai-curator-backend
     pull_policy: never
     environment: *backend-env
+    extra_hosts: *hosts
     volumes:
       - materials:/data/materials
     depends_on:
@@ -90,6 +102,7 @@ services:
     command: ["python", "-m", "app.worker"]
     environment:
       <<: [*backend-env, *queue-env]
+    extra_hosts: *hosts
     volumes:
       # Read only: the worker opens files from outside and has no reason to change them.
       - materials:/data/materials:ro
@@ -125,6 +138,19 @@ services:
     depends_on:
       api: { condition: service_healthy }
     restart: unless-stopped
+
+  # IMITATION of Ollama for CI and for a look at the interface without a real model.
+  # It repeats the materials word for word. Turned on by COMPOSE_PROFILES=imitation.
+  fake-ollama:
+    profiles: [imitation]
+    image: ai-curator-backend
+    pull_policy: never
+    command: ["uvicorn", "mocks.ollama:app", "--host", "0.0.0.0", "--port", "11434"]
+    volumes:
+      - ./backend/mocks:/app/mocks:ro
+    depends_on:
+      # Only to wait for the image to be built.
+      migrate: { condition: service_completed_successfully }
 
   # Starts only on request: make demo.
   demo:

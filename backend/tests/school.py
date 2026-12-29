@@ -9,6 +9,7 @@ import httpx
 from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.chat.models import Author, ChatMessage, Handoff, Reason, Thread
 from app.courses.models import Course, Lesson, course_teachers, enrollments
 from app.materials.models import Kind, Material, Status
 from app.users.models import Role
@@ -27,6 +28,8 @@ class Class:
     teacher: str
     student: str
     student_id: uuid.UUID
+    # Values for the addresses of all routes: /api/lessons/{lesson_id}.
+    ids: dict[str, uuid.UUID]
 
 
 async def make_class(db: AsyncSession, make_user: MakeUser, name: str) -> Class:
@@ -52,9 +55,34 @@ async def make_class(db: AsyncSession, make_user: MakeUser, name: str) -> Class:
         status=Status.FAILED,
         error_code="broken_file",
     )
-    db.add(material)
+    thread = Thread(course_id=course.id, student_id=student.id)
+    db.add_all([material, thread])
+    await db.flush()
+    question = ChatMessage(
+        thread_id=thread.id,
+        author=Author.STUDENT,
+        content=f"Вопрос {name}",
+        client_message_id=uuid.uuid4(),
+    )
+    db.add(question)
+    await db.flush()
+    handoff = Handoff(
+        question_id=question.id,
+        course_id=course.id,
+        student_id=student.id,
+        reason=Reason.STUDENT_ASKED,
+    )
+    db.add(handoff)
     await db.commit()
-    return Class(course, lesson, material, teacher.email, student.email, student.id)
+    ids = {
+        "course_id": course.id,
+        "lesson_id": lesson.id,
+        "material_id": material.id,
+        "thread_id": thread.id,
+        "question_id": question.id,
+        "handoff_id": handoff.id,
+    }
+    return Class(course, lesson, material, teacher.email, student.email, student.id, ids)
 
 
 async def upload(

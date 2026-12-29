@@ -11,13 +11,14 @@ import aio_pika
 from sqlalchemy import delete, func, select
 
 import app.models  # noqa: F401  see the comment there
+from app.chat.service import recover_streaming
 from app.core.config import MessagingSettings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
 from app.materials.processing import Sessions, recover_stuck
+from app.messaging import topics
 from app.messaging.broker import RetryPolicy, declare, publish
 from app.messaging.models import OutboxEvent
-from app.messaging.topics import PROCESS_MATERIAL
 from app.worker import stop_on_signal
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,8 @@ async def housekeeping(sessions: Sessions) -> None:
     )
     if failed or requeued:
         logger.warning("stuck tasks found", extra={"failed": failed, "requeued": requeued})
+    if interrupted := await recover_streaming(sessions):
+        logger.warning("answers cut off", extra={"interrupted": interrupted})
     async with sessions() as db:
         await db.execute(
             delete(OutboxEvent).where(OutboxEvent.published_at < func.now() - KEEP_PUBLISHED)
@@ -78,7 +81,8 @@ async def main() -> None:
         url, client_properties={"connection_name": "scheduler"}
     ) as connection:
         channel = await connection.channel()
-        await declare(channel, PROCESS_MATERIAL, RetryPolicy())
+        for topic in topics.ALL:
+            await declare(channel, topic, RetryPolicy())
         logger.info("publishing events")
         cleaned = float("-inf")
         waiting = False

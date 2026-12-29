@@ -13,6 +13,7 @@ from app.core.config import MessagingSettings, Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
 from app.core.process import hide_from_children
+from app.llm.models import Models
 from app.materials.processing import Sessions, mark_failed, mark_waiting, process_material
 from app.materials.storage import FileStorage
 from app.messaging.broker import Consumer, Payload, RetryPolicy, declare
@@ -21,12 +22,25 @@ from app.messaging.topics import PROCESS_MATERIAL
 logger = logging.getLogger(__name__)
 
 
-def material_consumer(sessions: Sessions, settings: Settings, policy: RetryPolicy) -> Consumer:
+def consumers(
+    sessions: Sessions, settings: Settings, models: Models, policy: RetryPolicy
+) -> dict[str, Consumer]:
+    """A handler for every topic."""
+    return {PROCESS_MATERIAL: material_consumer(sessions, settings, models, policy)}
+
+
+def material_consumer(
+    sessions: Sessions, settings: Settings, models: Models, policy: RetryPolicy
+) -> Consumer:
     storage = FileStorage(settings.storage_dir)
 
     async def handle(payload: Payload) -> None:
         await process_material(
-            sessions, storage, _id(payload), seconds=settings.material_timeout_seconds
+            sessions,
+            storage,
+            models.embedder,
+            _id(payload),
+            seconds=settings.material_timeout_seconds,
         )
 
     async def before_retry(payload: Payload) -> None:
@@ -44,22 +58,24 @@ def _id(payload: Payload) -> uuid.UUID:
 
 async def run(
     connection: AbstractRobustConnection,
-    sessions: Sessions,
-    settings: Settings,
+    handlers: dict[str, Consumer],
     policy: RetryPolicy,
     stop: asyncio.Event,
 ) -> None:
-    channel = await connection.channel()
-    # One file at a time: reading is heavy. For more, start more workers.
-    await channel.set_qos(prefetch_count=1)
-    queue = await declare(channel, PROCESS_MATERIAL, policy)
-    consumer = material_consumer(sessions, settings, policy)
-    tag = await queue.consume(consumer)
-    logger.info("waiting for tasks")
+    subscriptions = []
+    for topic, consumer in handlers.items():
+        # A channel for each topic: an hour of reading files must not hold up everything else.
+        channel = await connection.channel()
+        # One task at a time. For more, start more workers.
+        await channel.set_qos(prefetch_count=1)
+        queue = await declare(channel, topic, policy)
+        subscriptions.append((queue, await queue.consume(consumer)))
+    logger.info("waiting for tasks", extra={"topics": list(handlers)})
     await stop.wait()
-    # Take nothing new and finish the current file, otherwise its attempt would be wasted.
-    await queue.cancel(tag)
-    await consumer.finish()
+    # Take nothing new and finish the current tasks, otherwise their attempts would be wasted.
+    for queue, tag in subscriptions:
+        await queue.cancel(tag)
+    await asyncio.gather(*(consumer.finish() for consumer in handlers.values()))
     logger.info("stopped")
 
 
@@ -69,12 +85,15 @@ async def main() -> None:
     configure_logging(settings.log_level)
     stop = stop_on_signal()
     engine = create_engine(str(settings.database_url))
+    sessions, policy = create_session_factory(engine), RetryPolicy()
+    models = Models(settings, sessions)
     # Reconnects by itself. If the broker is down at startup, Compose restarts the process.
     url = str(MessagingSettings().rabbitmq_url)
     async with await aio_pika.connect_robust(
         url, client_properties={"connection_name": "worker"}
     ) as c:
-        await run(c, create_session_factory(engine), settings, RetryPolicy(), stop)
+        await run(c, consumers(sessions, settings, models, policy), policy, stop)
+    await models.close()
     await engine.dispose()
 
 

@@ -6,8 +6,8 @@ from enum import StrEnum
 
 from sqlalchemy import (
     CheckConstraint,
+    Computed,
     DateTime,
-    Enum,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -18,10 +18,14 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db import Base
+from app.core.db import Base, text_enum
+from app.core.vector import Vector
+
+# The size of a bge-m3 vector. Another model means another migration.
+EMBEDDING_SIZE = 1024
 
 
 class Kind(StrEnum):
@@ -35,18 +39,6 @@ class Status(StrEnum):
     PROCESSING = "processing"
     READY = "ready"
     FAILED = "failed"
-
-
-def _text_enum(enum: type[StrEnum], name: str) -> Enum:
-    """Text with CHECK, for the same reasons as the user's role. Decision D22."""
-    return Enum(
-        enum,
-        native_enum=False,
-        create_constraint=True,
-        name=name,
-        length=20,
-        values_callable=lambda members: [m.value for m in members],
-    )
 
 
 class Material(Base):
@@ -75,12 +67,12 @@ class Material(Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     original_name: Mapped[str] = mapped_column(String(255))
-    kind: Mapped[Kind] = mapped_column(_text_enum(Kind, "kind"))
+    kind: Mapped[Kind] = mapped_column(text_enum(Kind, "kind"))
     size_bytes: Mapped[int]
     sha256: Mapped[bytes] = mapped_column(LargeBinary(32))
     # A random name on disk. The name given by the user never becomes part of a path.
     storage_key: Mapped[str] = mapped_column(String(64), unique=True)
-    status: Mapped[Status] = mapped_column(_text_enum(Status, "status"), server_default="queued")
+    status: Mapped[Status] = mapped_column(text_enum(Status, "status"), server_default="queued")
     error_code: Mapped[str | None] = mapped_column(String(30))
     status_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -89,11 +81,11 @@ class Material(Base):
 
 
 class Chunk(Base):
-    """A fragment of a material. Vectors and the search index are added in stage 3."""
+    """A fragment of a material: what the search finds and what an answer cites."""
 
     __tablename__ = "chunks"
     __table_args__ = (
-        # The course is repeated here on purpose: every search will be filtered by it,
+        # The course is repeated here on purpose: every search is filtered by it,
         # and the composite key keeps it from disagreeing with the material.
         ForeignKeyConstraint(
             ["material_id", "lesson_id", "course_id"],
@@ -102,6 +94,7 @@ class Chunk(Base):
         ),
         UniqueConstraint("material_id", "ordinal"),
         Index("ix_chunks_course_id", "course_id"),
+        Index("ix_chunks_tsv", "tsv", postgresql_using="gin"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
@@ -114,3 +107,10 @@ class Chunk(Base):
     # Only PDF has pages.
     page_from: Mapped[int | None]
     page_to: Mapped[int | None]
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_SIZE))
+    # Vectors of different models cannot be compared.
+    embedding_model: Mapped[str] = mapped_column(String(100))
+    # Headings weigh more than the text. The function comes from migration 0003.
+    tsv: Mapped[str] = mapped_column(
+        TSVECTOR, Computed("chunk_tsv(heading_path, text)", persisted=True)
+    )
