@@ -27,6 +27,8 @@ from app.core.errors import AppError, not_found
 from app.courses.access import courses_of
 from app.courses.models import Course, Lesson
 from app.courses.service import get_course
+from app.notifications.models import Kind
+from app.notifications.service import notify
 from app.users.models import Role, User
 
 # What the model remembers of a conversation.
@@ -282,6 +284,20 @@ async def answer_handoff(db: AsyncSession, user: User, handoff_id: uuid.UUID, te
     db.add(answer)
     await db.flush()
     handoff.answer_id = answer.id
+    course = await db.get_one(Course, handoff.course_id)
+    question = await db.get_one(ChatMessage, handoff.question_id)
+    await notify(
+        db,
+        handoff.student_id,
+        Kind.TEACHER_ANSWER,
+        dedupe_key=f"{Kind.TEACHER_ANSWER}:{handoff.id}",
+        payload={
+            "course": course.title,
+            "question": question.content,
+            "answer": text,
+            "path": f"/courses/{course.id}",
+        },
+    )
     _close(handoff, user, HandoffStatus.ANSWERED)
     await db.commit()
     return handoff

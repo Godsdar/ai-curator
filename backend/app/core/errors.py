@@ -83,6 +83,8 @@ def field_error(error: dict[str, Any]) -> dict[str, str]:
         message = f"Не длиннее {_characters(limits['max_length'])}"
     elif field == "email" and kind == "value_error":
         message = "Проверьте адрес почты"
+    elif field == "phone" and kind == "value_error":
+        message = "Введите номер с кодом страны, например +7 900 123-45-67"
     else:
         message = FIELD_ERRORS.get(kind, "Проверьте это поле")
     # The name of an extra field comes from outside and may be impossible to encode.

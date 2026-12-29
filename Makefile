@@ -18,7 +18,7 @@ down:
 	docker compose down
 
 logs:
-	docker compose logs --follow api worker scheduler migrate
+	docker compose logs --follow api worker scheduler bot migrate
 
 # Linters, types, tests and build. CI also starts the stack and looks for secrets.
 check: check-backend check-frontend

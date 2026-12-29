@@ -6,7 +6,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,14 +15,14 @@ import httpx2
 import pytest
 from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from fastapi import FastAPI
-from sqlalchemy import func, insert, select, text, update
+from sqlalchemy import delete, func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import scheduler
 from app.cli import seed_demo
 from app.core.config import Settings
-from app.courses.models import Lesson, course_teachers, enrollments
+from app.courses.models import Course, Lesson, course_teachers, enrollments
 from app.demo import homework as demo
 from app.demo.course import seed_course
 from app.homework import drafting
@@ -37,6 +37,7 @@ from app.homework.models import (
     Submission,
     WorkStatus,
 )
+from app.homework.reminders import remind_of_deadlines
 from app.homework.reviewing import (
     BadDraft,
     Criterion,
@@ -55,8 +56,9 @@ from app.llm.models import Choice, Models
 from app.llm.tables import LlmCall
 from app.materials.storage import FileStorage
 from app.messaging.models import OutboxEvent
-from app.messaging.topics import REVIEW_HOMEWORK
-from app.users.models import Role
+from app.messaging.topics import ALL, REVIEW_HOMEWORK
+from app.notifications.models import Kind, Notification
+from app.users.models import Role, User
 from mocks.claude import FakeClaude
 from mocks.ollama import FakeOllama
 from tests.conftest import PASSWORD, Login, MakeUser
@@ -696,6 +698,75 @@ async def test_two_teachers_publish_at_once(
     assert (await homework.review(work_id))["result"] == winner["result"]
 
 
+async def test_student_is_told_about_the_review_once(homework: Homework, db: AsyncSession) -> None:
+    work_id = await homework.work()
+    refused = await homework.publish(work_id, homework.decision(500, 3))
+    assert refused.status_code == 422
+    assert list(await db.scalars(select(Notification))) == []
+    for _ in range(2):
+        await homework.publish(work_id, homework.decision(5, 3))
+    [message] = await db.scalars(select(Notification))
+    assert (message.user_id, message.kind) == (homework.mine.student_id, Kind.REVIEW_PUBLISHED)
+    assert message.payload == {
+        "course": homework.mine.course.title,
+        "assignment": "Индексы",
+        "path": f"/lessons/{homework.mine.lesson.id}",
+    }
+
+
+async def test_reminder_comes_a_day_before_the_deadline_and_once(
+    homework: Homework, db: AsyncSession
+) -> None:
+    sessions = homework.app.state.session_factory
+    path = f"/api/assignments/{homework.assignment['id']}"
+
+    async def due(**after: int) -> None:
+        moment = datetime.now(UTC) + timedelta(**after)
+        reply = await homework.teacher.patch(path, json={"due_at": moment.isoformat()})
+        assert reply.status_code == 200, reply.text
+
+    assert await remind_of_deadlines(sessions) == 0
+    await due(hours=25)
+    assert await remind_of_deadlines(sessions) == 0
+    await due(hours=-1)
+    assert await remind_of_deadlines(sessions) == 0
+    await due(hours=23)
+    assert [await remind_of_deadlines(sessions) for _ in range(2)] == [1, 0]
+    # The teacher has moved the deadline, so the old message is wrong now.
+    await due(hours=20)
+    assert [await remind_of_deadlines(sessions) for _ in range(2)] == [1, 0]
+    messages = list(await db.scalars(select(Notification)))
+    assert {m.user_id for m in messages} == {homework.mine.student_id}
+    assert {m.payload["path"] for m in messages} == {f"/lessons/{homework.mine.lesson.id}"}
+
+
+@pytest.mark.parametrize("reason", ["submitted", "hidden", "lesson", "course", "blocked", "left"])
+async def test_nobody_is_reminded_in_vain(
+    homework: Homework, db: AsyncSession, reason: str
+) -> None:
+    mine = homework.mine
+    due_at = (datetime.now(UTC) + timedelta(hours=5)).isoformat()
+    changes = {"due_at": due_at, "is_published": reason != "hidden"}
+    await homework.teacher.patch(f"/api/assignments/{homework.assignment['id']}", json=changes)
+    match reason:
+        case "submitted":
+            await homework.work()
+        case "lesson":
+            await db.execute(
+                update(Lesson).where(Lesson.id == mine.lesson.id).values(is_published=False)
+            )
+        case "course":
+            await db.execute(
+                update(Course).where(Course.id == mine.course.id).values(is_published=False)
+            )
+        case "blocked":
+            await db.execute(update(User).where(User.id == mine.student_id).values(is_active=False))
+        case "left":
+            await db.execute(delete(enrollments).where(enrollments.c.user_id == mine.student_id))
+    await db.commit()
+    assert await remind_of_deadlines(homework.app.state.session_factory) == 0
+
+
 async def test_wrong_decision_is_refused_and_saves_nothing(
     homework: Homework, db: AsyncSession
 ) -> None:
@@ -866,7 +937,8 @@ async def stand(rabbitmq_url: str, homework: Homework, settings: Settings) -> As
     yield stand
     async with await stand.connect() as connection:
         channel = await connection.channel()
-        for name in ("materials.process", REVIEW_HOMEWORK):
+        # The worker declares the queues of all topics, with the pauses of this test.
+        for name in ALL:
             await channel.queue_delete(name)
             await channel.queue_delete(f"{name}.dead")
 

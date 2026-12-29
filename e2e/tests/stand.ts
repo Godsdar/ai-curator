@@ -12,6 +12,9 @@ const env = Object.fromEntries(
 
 export const SITE = env.PUBLIC_ORIGIN!;
 export const PASSWORD = env.DEMO_PASSWORD!;
+/** Addresses of the imitations on this computer: what they have received, and a way to play the student. */
+export const FAKE_BITRIX = `http://localhost:${env.FAKE_BITRIX_PORT}/imitation`;
+export const FAKE_TELEGRAM = `http://localhost:${env.FAKE_TELEGRAM_PORT}/imitation`;
 export const COURSE = "PostgreSQL для бэкенд-разработчиков";
 
 type Who = "admin" | "teacher" | "student" | "student2";

@@ -41,3 +41,7 @@ def configure_logging(level: str) -> None:
         logger.handlers = []
         logger.propagate = True
     logging.getLogger("uvicorn.access").disabled = True
+    # They log the address of every request, and the addresses of Bitrix24 and Telegram
+    # contain the secret itself.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)

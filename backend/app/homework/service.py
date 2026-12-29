@@ -44,6 +44,8 @@ from app.homework.schemas import (
 )
 from app.messaging.outbox import add_event
 from app.messaging.topics import REVIEW_HOMEWORK
+from app.notifications.models import Kind
+from app.notifications.service import notify
 from app.users.models import Role, User
 
 PAGE = 100
@@ -385,7 +387,9 @@ async def publish(
     A teacher does not have to wait for the draft, so any unpublished work is accepted.
     """
     # The lock keeps two teachers from publishing at once, and a late draft from being saved.
-    submission, assignment, _, _ = await _get_submission(db, teacher, submission_id, lock=True)
+    submission, assignment, lesson, course = await _get_submission(
+        db, teacher, submission_id, lock=True
+    )
     if submission.status == WorkStatus.PUBLISHED:
         raise AppError(409, "already_published", "Эту работу уже проверили. Обновите страницу")
     criteria = (await criteria_of(db, [assignment.id]))[assignment.id]
@@ -406,6 +410,17 @@ async def publish(
     db.add_all(ReviewItem(review_id=review.id, **item.model_dump()) for item in data.items)
     submission.status, submission.error_code = WorkStatus.PUBLISHED, None
     submission.status_changed_at = func.now()
+    await notify(
+        db,
+        submission.student_id,
+        Kind.REVIEW_PUBLISHED,
+        dedupe_key=f"{Kind.REVIEW_PUBLISHED}:{submission.id}",
+        payload={
+            "course": course.title,
+            "assignment": assignment.title,
+            "path": f"/lessons/{lesson.id}",
+        },
+    )
     await db.commit()
     return await get_review(db, teacher, submission_id)
 

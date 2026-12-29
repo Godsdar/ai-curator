@@ -2,6 +2,8 @@ import type { ComponentType } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import type { Role } from "./api.ts";
 import { AuthProvider, useAction, useAuth } from "./auth.tsx";
+import { ApplicationsPage } from "./pages/applications.tsx";
+import { ApplyPage } from "./pages/apply.tsx";
 import { AnalyticsPage } from "./pages/analytics.tsx";
 import { ChatPage } from "./pages/chat.tsx";
 import { CoursePage } from "./pages/course.tsx";
@@ -26,6 +28,7 @@ const SECTIONS: Record<Role, { path: string; name: string }[]> = {
     { path: "/users", name: "Пользователи" },
     { path: "/courses", name: "Курсы" },
     { path: "/questions", name: "Вопросы" },
+    { path: "/applications", name: "Заявки" },
   ],
 };
 
@@ -66,6 +69,7 @@ function Shell() {
           {user.role === "admin" && <Route path="/users" element={<UsersPage />} />}
           {user.role === "teacher" && <Route path="/reviews" element={<ReviewsPage />} />}
           {user.role === "teacher" && <Route path="/reviews/:id" element={<ById page={ReviewPage} />} />}
+          {user.role === "admin" && <Route path="/applications" element={<ApplicationsPage />} />}
           <Route path="*" element={<Navigate to={sections[0]!.path} replace />} />
         </Routes>
       </main>
@@ -76,9 +80,15 @@ function Shell() {
 export function App() {
   return (
     <BrowserRouter>
-      <AuthProvider login={(onLogin, notice) => <LoginPage onLogin={onLogin} notice={notice} />}>
-        <Shell />
-      </AuthProvider>
+      <Routes>
+        {/* The only page for people without an account. */}
+        <Route path="/apply" element={<ApplyPage />} />
+        <Route path="*" element={
+          <AuthProvider login={(onLogin, notice) => <LoginPage onLogin={onLogin} notice={notice} />}>
+            <Shell />
+          </AuthProvider>
+        } />
+      </Routes>
     </BrowserRouter>
   );
 }

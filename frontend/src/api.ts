@@ -211,6 +211,45 @@ export interface Decision {
   items: { criterion_id: string; score: number; quote: string; comment: string }[];
 }
 
+export type OpenCourse = Pick<Course, "id" | "title" | "description">;
+
+export interface NewApplication {
+  course_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  consent: boolean;
+  /** The same key means the same form: the server saves it once. */
+  idempotency_key: string;
+}
+
+export type CrmStatus = "waiting" | "not_connected" | "sent" | "failed";
+
+export interface Application {
+  id: string;
+  course_title: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  created_at: string;
+  crm_status: CrmStatus;
+  crm_deal_id: string | null;
+  crm_error: string | null;
+}
+
+export interface ApplicationPage {
+  items: Application[];
+  total: number;
+  /** Of the whole list, not of this page. */
+  failed: number;
+}
+
+export interface CrmSettings {
+  pipeline_id: number | null;
+  stage_id: string | null;
+  responsible_id: number | null;
+}
+
 export interface CourseAnalytics {
   days: number;
   students: number;
@@ -377,4 +416,18 @@ export const api = {
   reviewQueue: () => request<{ items: QueueItem[]; waiting: number }>("GET", "/reviews/queue"),
   review: (id: string) => request<Review>("GET", `/reviews/${id}`),
   publishReview: (id: string, decision: Decision) => request<Review>("POST", `/reviews/${id}/publish`, decision),
+  openCourses: () => request<{ items: OpenCourse[] }>("GET", "/applications/courses"),
+  apply: (application: NewApplication) => request<void>("POST", "/applications", application),
+  applications: (status: CrmStatus | "", offset: number, limit: number) =>
+    request<ApplicationPage>("GET", `/admin/applications?${new URLSearchParams({
+      ...(status && { status }), offset: String(offset), limit: String(limit),
+    })}`),
+  retryApplication: (id: string) => request<Application>("POST", `/admin/applications/${id}/retry`),
+  crmSettings: () => request<CrmSettings & { connected: boolean }>("GET", "/admin/settings/crm"),
+  saveCrmSettings: (settings: CrmSettings) =>
+    request<CrmSettings & { connected: boolean }>("PUT", "/admin/settings/crm", settings),
+
+  telegram: () => request<{ available: boolean; connected: boolean }>("GET", "/me/telegram"),
+  telegramLink: () => request<{ url: string; expires_in: number }>("POST", "/me/telegram/link"),
+  disconnectTelegram: () => request<void>("DELETE", "/me/telegram"),
 };

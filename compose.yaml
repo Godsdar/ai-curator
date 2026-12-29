@@ -14,6 +14,9 @@ x-backend-env: &backend-env
   APP_OLLAMA_MODELS: '["${OLLAMA_MODEL:-gemma4:12b-it-qat}"]'
   APP_DAILY_COST_LIMIT_USD: ${DAILY_COST_LIMIT_USD:-5}
   APP_MIN_SIMILARITY: ${MIN_SIMILARITY:-0.5}
+  # Only the facts for the interface. The secrets themselves are below. Decision D50.
+  APP_CRM_CONNECTED: ${BITRIX_WEBHOOK_URL:+true}
+  APP_TELEGRAM_BOT_NAME: ${TELEGRAM_BOT_TOKEN:+${TELEGRAM_BOT_NAME:-}}
 
 # Ollama runs on the computer itself, where it can use the graphics card. Decision D15.
 # Docker Desktop knows this name, Linux needs the line.
@@ -23,6 +26,10 @@ x-hosts: &hosts
 # The API does not get this address: it writes events to the database, not to the broker.
 x-queue-env: &queue-env
   APP_RABBITMQ_URL: amqp://curator:${RABBITMQ_PASSWORD:?is not set, run "make env"}@rabbitmq:5672/
+
+x-telegram-env: &telegram-env
+  APP_TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+  APP_TELEGRAM_API_URL: ${TELEGRAM_API_URL:-https://api.telegram.org}
 
 services:
   postgres:
@@ -101,7 +108,8 @@ services:
     pull_policy: never
     command: ["python", "-m", "app.worker"]
     environment:
-      <<: [*backend-env, *queue-env]
+      <<: [*backend-env, *queue-env, *telegram-env]
+      APP_BITRIX_WEBHOOK_URL: ${BITRIX_WEBHOOK_URL:-}
     extra_hosts: *hosts
     volumes:
       # Read only: the worker opens files from outside and has no reason to change them.
@@ -124,6 +132,18 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Receives /start and /stop. Without a token it waits and does nothing.
+  # One copy only: Telegram gives the messages of a bot to a single reader.
+  bot:
+    image: ai-curator-backend
+    pull_policy: never
+    command: ["python", "-m", "app.bot"]
+    environment:
+      <<: [*backend-env, *telegram-env]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     restart: unless-stopped
 
   web:
@@ -150,6 +170,31 @@ services:
       - ./backend/mocks:/app/mocks:ro
     depends_on:
       # Only to wait for the image to be built.
+      migrate: { condition: service_completed_successfully }
+
+  # IMITATION of Bitrix24. "docker compose port fake-bitrix 8000" gives its address on this
+  # computer, and /imitation there shows the deals.
+  fake-bitrix:
+    profiles: [imitation]
+    image: ai-curator-backend
+    pull_policy: never
+    command: ["uvicorn", "mocks.bitrix:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:${FAKE_BITRIX_PORT:-}:8000"]
+    volumes:
+      - ./backend/mocks:/app/mocks:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # IMITATION of Telegram. How to play the student: backend/mocks/telegram.py.
+  fake-telegram:
+    profiles: [imitation]
+    image: ai-curator-backend
+    pull_policy: never
+    command: ["uvicorn", "mocks.telegram:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:${FAKE_TELEGRAM_PORT:-}:8000"]
+    volumes:
+      - ./backend/mocks:/app/mocks:ro
+    depends_on:
       migrate: { condition: service_completed_successfully }
 
   # Starts only on request: make demo.

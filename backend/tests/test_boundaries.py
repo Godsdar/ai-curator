@@ -11,7 +11,14 @@ ADAPTERS = {
     "app.llm.claude": {"app/llm/models.py"},
     "app.llm.ollama": {"app/llm/models.py"},
     "anthropic": {"app/llm/claude.py", "app/llm/models.py"},
-    "httpx": {"app/llm/ollama.py", "app/llm/models.py"},
+    "app.crm.bitrix": {"app/worker.py"},
+    "app.telegram.client": {"app/bot.py", "app/notifications/sending.py", "app/worker.py"},
+    "httpx": {
+        "app/llm/ollama.py",
+        "app/llm/models.py",
+        "app/crm/bitrix.py",
+        "app/telegram/client.py",
+    },
     # Imitations never get into the application.
     "mocks": set(),
 }
