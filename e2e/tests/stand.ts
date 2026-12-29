@@ -44,6 +44,14 @@ export function newWord(): string {
   return word;
 }
 
+/** Leaves the teacher on the page of a new lesson, which students do not see yet. */
+export async function createLesson(teacher: Page, title: string) {
+  await openCourse(teacher);
+  await teacher.getByLabel("Название урока").fill(title);
+  await teacher.getByRole("button", { name: "Добавить урок" }).click();
+  await teacher.getByText("Это черновик, ученики его не видят.").waitFor();
+}
+
 /** Opens the demo course from the list, the way a person does. */
 export async function openCourse(page: Page) {
   await page.goto("/courses");

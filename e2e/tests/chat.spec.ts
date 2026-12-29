@@ -1,4 +1,4 @@
-import { expect, newWord, openCourse, PASSWORD, test } from "./stand.ts";
+import { createLesson, expect, newWord, openCourse, PASSWORD, test } from "./stand.ts";
 
 test("signing in and out", async ({ page }) => {
   await page.goto("/");
@@ -13,10 +13,7 @@ test("signing in and out", async ({ page }) => {
 test("a file of the teacher becomes an answer with a link for the student", async ({ as }) => {
   const word = newWord();
   const teacher = await as("teacher");
-  await openCourse(teacher);
-  await teacher.getByLabel("Название урока").fill(`Урок про ${word}`);
-  await teacher.getByRole("button", { name: "Добавить урок" }).click();
-  await expect(teacher.getByText("Это черновик, ученики его не видят.")).toBeVisible();
+  await createLesson(teacher, `Урок про ${word}`);
   await teacher.locator('input[type="file"]').setInputFiles({
     name: "конспект.md",
     mimeType: "text/markdown",

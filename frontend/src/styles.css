@@ -294,3 +294,5 @@ section > .scroll, section > .scroll ~ p { margin-top: 1rem; }
 .roster { display: grid; gap: 0.75rem; justify-items: start; margin-top: 1.25rem; }
 .roster p { margin: 0; }
 .roster .scroll { width: 100%; }
+/* A password broken into two lines is easy to copy wrongly. The table scrolls instead. */
+.roster code { white-space: nowrap; }
