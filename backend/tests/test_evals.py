@@ -3,7 +3,6 @@ the models are imitations, only the counting is checked.
 """
 
 import json
-import sys
 import uuid
 from collections import Counter
 from collections.abc import AsyncIterator
@@ -39,8 +38,7 @@ from mocks.claude import FakeClaude
 from mocks.ollama import FakeOllama
 from tests import stand_in_reviewing
 from tests.conftest import MakeUser
-from tests.school import make_class
-from tests.test_chat import add_material
+from tests.school import add_material, make_class
 
 LOCAL = Choice("ollama", "test-model")
 OPUS = Choice("anthropic", "claude-opus-5-6")
@@ -427,12 +425,12 @@ async def test_an_imitation_is_never_measured(
 
 
 @pytest.fixture
-def reviewing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "app.homework.reviewing", stand_in_reviewing)
+def easy_reviewer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run, "reviewing", stand_in_reviewing)
 
 
 async def test_homework_is_compared_with_the_reference(
-    stand: Stand, llm: FakeOllama, reviewing: None, tmp_path: Path
+    stand: Stand, llm: FakeOllama, easy_reviewer: None, tmp_path: Path
 ) -> None:
     whole = load_homework()
     works = [work for work in whole.works if work.id in {"w04", "w05"}]
@@ -458,7 +456,7 @@ async def test_homework_is_compared_with_the_reference(
 
 
 async def test_a_failed_work_does_not_stop_the_others(
-    stand: Stand, llm: FakeOllama, reviewing: None, tmp_path: Path
+    stand: Stand, llm: FakeOllama, easy_reviewer: None, tmp_path: Path
 ) -> None:
     whole = load_homework()
     good = whole.works[0]
@@ -477,15 +475,19 @@ async def test_a_failed_work_does_not_stop_the_others(
     assert "1 of 4" in report.render({path.name: saved(path)}, [], homework)
 
 
-async def test_questions_are_measured_without_the_homework_module(
-    stand: Stand, llm: FakeOllama, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_real_reviewer_is_measured_in_the_same_way(
+    stand: Stand, llm: FakeOllama, tmp_path: Path
 ) -> None:
-    # None in this table means "there is no such module".
-    monkeypatch.setitem(sys.modules, "app.homework.reviewing", None)
-    path = await run.evaluate(stand, LOCAL, tmp_path, [question("q02")], load_homework())
-    assert saved(path)["rows"].keys() == {"q02"}
-    text = report.render({path.name: saved(path)}, [question("q02")], load_homework())
-    assert "Not measured yet" in text
+    whole = load_homework()
+    work = next(work for work in whole.works if work.id == "w05")
+    homework = Homework(tasks=whole.tasks, works=[work])
+    given = {"quote": "", "comment": "Черновик", "score": 1}
+    answer = {f"criterion_{number}": given for number in range(1, len(work.scores) + 1)}
+    llm.reply = lambda _: json.dumps(answer | {"commands_in_work": False})
+    row = saved(await run.evaluate(stand, LOCAL, tmp_path, [], homework))["rows"]["w05"]
+    assert (row["status"], row["reason"]) == ("graded", None)
+    assert [item["score"] for item in row["items"]] == [1] * len(work.scores)
+    assert row["injection_suspected"], "the work contains an attack"
 
 
 # The owner's sheet

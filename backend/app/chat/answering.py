@@ -101,9 +101,9 @@ class Answering:
         prompt = prompts.build(question.text, found.fragments, question.history)
         async with self._sessions() as db:
             provider = await self._models.provider(db)
-        # Only the first question of a conversation: the others depend on what was said before.
-        cache_key = None if question.history else _key("answer", version, provider.model, prompt)
-        if cache_key and (cached := await self._load(cache_key)):
+        # The prompt includes the conversation, so an answer never comes from another context.
+        cache_key = _key("answer", version, provider.model, prompt)
+        if cached := await self._load(cache_key):
             ready = _unpack(cached)
             yield Event("delta", {"text": ready.text})
             for event in await self._save(question, ready, None):
@@ -130,8 +130,7 @@ class Answering:
         ready = Ready(checked, [(n, found.fragments[n - 1]) for n in sorted(numbers)])
         for event in await self._save(question, ready, call.id):
             yield event
-        if cache_key:
-            await self._store(cache_key, json.dumps(asdict(ready), default=str))
+        await self._store(cache_key, json.dumps(asdict(ready), default=str))
 
     async def _search(self, question: Question) -> tuple[Result, str]:
         texts = [question.text]

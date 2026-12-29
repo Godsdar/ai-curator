@@ -1,4 +1,4 @@
-"""STAND-IN for app/homework/reviewing.py: the same contract, no thinking.
+"""STAND-IN for app/homework/reviewing.py: the same contract, no thinking. For test_evals.py only.
 
 Gives every criterion its maximum and quotes the beginning of the work.
 """

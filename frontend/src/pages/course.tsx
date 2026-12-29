@@ -15,6 +15,9 @@ export function CoursePage({ id }: { id: string }) {
         <>
           <PageTitle>{data.title}</PageTitle>
           {data.description && <p className="lead">{data.description}</p>}
+          {user.role === "student" && (
+            <p><Link to={`/courses/${id}/chat`}>Спросить куратора</Link>. Он отвечает по материалам этого курса.</p>
+          )}
           <Lessons course={data} isStudent={user.role === "student"} />
           {user.role !== "student" && (
             <section>

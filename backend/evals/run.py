@@ -8,7 +8,6 @@ import argparse
 import asyncio
 import fcntl
 import hashlib
-import importlib
 import json
 import logging
 import os
@@ -32,6 +31,7 @@ from app.chat import service
 from app.chat.answering import Answering
 from app.chat.schemas import QuestionIn
 from app.core.config import Settings
+from app.homework import reviewing
 from app.llm.base import LLMError, LLMRejected
 from app.llm.models import Choice
 from app.llm.service import save_choice
@@ -107,10 +107,8 @@ async def evaluate(
     async with stand.sessions() as db:
         await save_choice(db, stand.models, choice)
     found = {q.id: await find(stand, q) for q in questions}
-    reviewing = _reviewing()
     keys = {q.id: _question_key(stand, choice, q, found[q.id][0]) for q in questions}
-    if reviewing:
-        keys |= {w.id: _work_key(choice, homework, w, reviewing) for w in homework.works}
+    keys |= {w.id: _work_key(choice, homework, w) for w in homework.works}
     setup = {
         "model": choice.model,
         "provider": choice.provider,
@@ -125,7 +123,7 @@ async def evaluate(
     say(f"{choice.model}: writing to {saved.path}")
 
     missing = [q for q in questions if saved.needs(q.id)]
-    works = [w for w in homework.works if reviewing and saved.needs(w.id)]
+    works = [w for w in homework.works if saved.needs(w.id)]
     ready = len(saved.data["rows"])
     say(f"{ready} answers are there, {len(missing)} questions and {len(works)} works to ask")
     if missing or works:
@@ -136,11 +134,9 @@ async def evaluate(
         saved.add(question.id, {"key": keys[question.id], **row})
         say(f"{number}/{len(missing)} {question.id} {row['status']} {row['total_ms'] / 1000:.1f} s")
     for number, work in enumerate(works, 1):
-        row = await grade(stand, choice, homework, work, reviewing)
+        row = await grade(stand, choice, homework, work)
         saved.add(work.id, {"key": keys[work.id], **row})
         say(f"{number}/{len(works)} {work.id} {row['status']} {row['total_ms'] / 1000:.1f} s")
-    if not reviewing:
-        say("Homework is skipped: app/homework/reviewing.py does not exist yet")
     if failed := sum(row["status"] == "failed" for row in saved.data["rows"].values()):
         say(f"{failed} requests have failed. The same command asks only them again")
     return saved.path
@@ -198,10 +194,8 @@ async def ask(stand: Stand, question: Question) -> Row:
     }
 
 
-async def grade(
-    stand: Stand, choice: Choice, homework: Homework, work: Work, reviewing: Any
-) -> Row:
-    task = _task(homework, work, reviewing)
+async def grade(stand: Stand, choice: Choice, homework: Homework, work: Work) -> Row:
+    task = _task(homework, work)
     row: Row = {"status": "failed", "reason": None, "items": []}
     since, started = await _now(stand), time.perf_counter()
     try:
@@ -248,17 +242,7 @@ async def _calls(stand: Stand, since: datetime) -> list[LlmCall]:
         return list(await db.scalars(calls))
 
 
-def _reviewing() -> Any:
-    """Loaded by name: the part about questions works without the part about homework."""
-    try:
-        return importlib.import_module("app.homework.reviewing")
-    except ModuleNotFoundError as exc:
-        if not (exc.name or "").startswith("app.homework"):
-            raise
-        return None
-
-
-def _task(homework: Homework, work: Work, reviewing: Any) -> Any:
+def _task(homework: Homework, work: Work) -> reviewing.Task:
     task = homework.task_of(work)
     criteria = [reviewing.Criterion(**criterion.model_dump()) for criterion in task.criteria]
     return reviewing.Task(title=task.title, instructions=task.instructions, criteria=criteria)
@@ -271,7 +255,7 @@ def _question_key(stand: Stand, choice: Choice, question: Question, found: Resul
     return _hash(choice, question.question, prompt)
 
 
-def _work_key(choice: Choice, homework: Homework, work: Work, reviewing: Any) -> str:
+def _work_key(choice: Choice, homework: Homework, work: Work) -> str:
     # The prompt is somewhere in these files. A changed comment costs a repeated run, a changed
     # prompt that goes unnoticed would cost the truth.
     code = [Path(reviewing.__file__), *Path(reviewing.__file__).parent.glob("*prompt*.py")]
