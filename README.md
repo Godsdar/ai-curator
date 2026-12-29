@@ -32,7 +32,7 @@ Measured on 29 December 2026 by `make eval` with the local model `gemma4:12b-it-
 
 **What these numbers do not say yet**
 
-- **The references are not approved.** All 60 questions and 20 works were drafted with AI, and the owner has not checked them. So far the table shows agreement with a draft.
+- **No person has approved the references.** All 60 questions and 20 works were drafted with AI and then checked again by AI, partly without seeing the reference ([D69](docs/decisions.md)). 79 of 80 passed, one of them after a correction, and one score is disputed. The table shows agreement with references made by AI.
 - **Claude is not in the table.** There was no API key. With one the same command measures it and puts the two models side by side.
 - **Resistance to attacks is barely measured.** Only two works ask for the highest score. Both were noticed and gave the same score as without the request. The boundary that does not depend on the model is the teacher's confirmation.
 

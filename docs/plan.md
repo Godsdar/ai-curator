@@ -288,7 +288,7 @@ Students cannot register themselves: an administrator creates accounts. In the r
 
 ## 7. Quality evaluation
 
-- **40 questions with an answer, 20 without one, 20 submissions.** The examples are drafted with AI, and the project author approves the reference answers. An unchecked example is marked `approved: false`. It is measured, but the report says how many examples are approved (D45).
+- **40 questions with an answer, 20 without one, 20 submissions.** The examples are drafted with AI, and the project author approves the reference answers. An unchecked example is marked `approved: false`. It is measured, but the report says how many examples are approved (D45) and how many were checked again by AI (D69).
 - The reference chunk is given as a quote from the material, not as a chunk number. Otherwise any change in splitting would break the set.
 - The search threshold is tuned on a separate 15 questions. Tuning it on the main 60 is not allowed: the result would be inflated.
 - Each run stores the date, model, prompt version and raw answers. Bad results are not deleted.

@@ -1,5 +1,7 @@
-"""The reference set. Written with AI, approved by the owner: see REVIEW.md."""
+"""The reference set. Written with AI, checked again by AI, approved by the owner: see REVIEW.md."""
 
+import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -85,6 +87,26 @@ def load_questions(name: str = "questions", folder: Path = DATA) -> list[Questio
 
 def load_homework(folder: Path = DATA) -> Homework:
     return Homework.model_validate_json((folder / "homework.json").read_bytes())
+
+
+def ai_checked(questions: list[Question], homework: Homework, folder: Path = DATA) -> set[str]:
+    """The items that AI has read again. It is not an approval: only the owner gives one.
+
+    A check belongs to a text: after a change in the reference it does not count any more.
+    """
+    path = folder / "ai_check.json"
+    checked = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    now = fingerprints(questions, homework)
+    return {item_id for item_id, value in checked.items() if now.get(item_id) == value}
+
+
+def fingerprints(questions: list[Question], homework: Homework) -> dict[str, str]:
+    texts = {q.id: q.model_dump_json(exclude={"approved"}) for q in questions}
+    for work in homework.works:
+        # The scores depend on the wording of the criteria too.
+        task = homework.task_of(work).model_dump_json()
+        texts[work.id] = task + work.model_dump_json(exclude={"approved"})
+    return {key: hashlib.sha256(text.encode()).hexdigest()[:16] for key, text in texts.items()}
 
 
 def contains(text: str, quote: str) -> bool:

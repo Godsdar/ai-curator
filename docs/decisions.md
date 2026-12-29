@@ -579,3 +579,14 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 - **Options.** A version number in every row, and a refusal when it is old.
 - **Why.** A refusal would make the teacher copy the text, reload and paste it, although the two changes do not touch each other. Two or three teachers rarely edit the same sentence.
 - **Downsides.** For one and the same field the last one wins, silently.
+
+## D69. A check of the references by AI is counted apart from the approval
+
+- **Problem.** The owner asked the AI to check the 80 references in their place. A tick in `REVIEW.md` means "a person has read it", and the report repeats that in its first lines.
+- **Decision.** The ticks stay empty. `backend/evals/data/ai_check.json` lists what AI has checked, with a fingerprint of the text: after a change in a reference, or in a criterion of its task, the check no longer counts. The report shows both numbers.
+- **How it was checked.** One AI agent labelled the 60 questions from the course alone, another graded the 20 works from the criteria alone. Neither was given the references. The SQL behind the answers was run on PostgreSQL 18 where a short script can show it.
+- **Result for the questions.** All 60 labels agree: 40 with an answer, 20 without. One reference was corrected: q13 said which isolation level is the default, and the course does not say it. Its quote is the same, so no number in the report has changed.
+- **Result for the works.** 69 of 70 scores agree. The disputed one is "correct numbers" in w12: 2 in the reference, 1 from the agent. The query handles zeros correctly but loses the clients who should have them, and the criterion does not say whether that costs points twice. The reference was not changed, and w12 is not counted as checked: the measured model also gave 1, so a correction by AI would have improved its own result.
+- **Options.** Put the ticks for the owner; a third model as a judge.
+- **Why.** Ticks put by AI would turn the first line of the report into a false statement.
+- **Downsides.** The drafts and the checks come from models of one family, so they may share a mistake. Several criteria do not say how to split their points, for example what a plain `EXPLAIN` is worth, so another strict teacher may differ by a point.
