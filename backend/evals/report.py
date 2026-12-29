@@ -175,7 +175,7 @@ def _time(models: list[Data], questions: list[Question]) -> str:
             ]
         )  # fmt: skip
     names = (
-        "First text, p50 / p95",
+        "First text of an answer, p50 / p95",
         "Whole answer or refusal of the model, p50 / p95",
         "Tokens of a question, mean, input / output",
         "Cost of a question, mean",
@@ -278,7 +278,8 @@ NOTES = """\
   proves that the student is sent to the right place.
 - The questions and the course were written by the same author, so the words of the questions may be
   closer to the materials than those of real students.
-- The threshold and the prompt were tuned on 15 other questions, see `data/tuning.json`."""
+- The threshold was chosen and the prompt was checked on 15 other questions, see
+  `data/tuning.json`. Adjusting them to the questions of this report would spoil it."""
 
 
 def _rows(data: Data, items: Sequence[Question | Work]) -> Rows:

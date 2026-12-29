@@ -21,6 +21,8 @@ from app.materials.models import Chunk, Material
 CANDIDATES = 20
 RRF_K = 60
 RANK = func.ts_rank_cd
+# For equal places. The id is only for two files of one lesson.
+IN_COURSE_ORDER = (Lesson.position, Chunk.ordinal, Chunk.id)
 
 
 @dataclass(frozen=True)
@@ -66,7 +68,10 @@ async def search(
             for place, chunk_id in enumerate(ids, 1):
                 scores[chunk_id] += 1 / (RRF_K + place)
 
-    best = sorted(scores, key=lambda chunk_id: (-scores[chunk_id], chunk_id))[:limit]
+    # Equal scores are common: the first of one list and the first of the other. The sort keeps
+    # the order in which they were added, so the closest by meaning goes first. Ids are random,
+    # and with them the same course would give other answers after every upload. Decision D46.
+    best = sorted(scores, key=lambda chunk_id: -scores[chunk_id])[:limit]
     found = await db.execute(
         select(Chunk, Lesson.title)
         .join(Lesson, Lesson.id == Chunk.lesson_id)
@@ -95,7 +100,7 @@ async def by_meaning(
     rows = await db.execute(
         _visible(course_id, model)
         .add_columns(distance)
-        .order_by(distance, Chunk.id)
+        .order_by(distance, *IN_COURSE_ORDER)
         .limit(CANDIDATES)
     )
     return [(chunk_id, 1 - far) for chunk_id, far in rows]
@@ -108,7 +113,7 @@ async def by_words(
     found = await db.scalars(
         _visible(course_id, model)
         .where(Chunk.tsv.op("@@")(words))
-        .order_by(RANK(Chunk.tsv, words).desc(), Chunk.id)
+        .order_by(RANK(Chunk.tsv, words).desc(), *IN_COURSE_ORDER)
         .limit(CANDIDATES)
     )
     return list(found)

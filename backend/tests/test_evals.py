@@ -4,6 +4,7 @@ the models are imitations, only the counting is checked.
 
 import json
 import sys
+import uuid
 from collections import Counter
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -16,9 +17,13 @@ import pytest
 from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from fastapi import FastAPI
 from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.llm.models import Choice, Models
+from app.materials.models import Chunk
+from app.retrieval import search
 from evals import metrics, report, review, run
 from evals.dataset import (
     DATA,
@@ -33,6 +38,9 @@ from evals.stand import Stand, fill
 from mocks.claude import FakeClaude
 from mocks.ollama import FakeOllama
 from tests import stand_in_reviewing
+from tests.conftest import MakeUser
+from tests.school import make_class
+from tests.test_chat import add_material
 
 LOCAL = Choice("ollama", "test-model")
 OPUS = Choice("anthropic", "claude-opus-5-6")
@@ -127,6 +135,41 @@ def test_percentile_is_a_value_that_was_measured() -> None:
 def test_line_breaks_of_a_pdf_do_not_matter() -> None:
     assert contains("Пул держит\nсоединения  открытыми.", "Пул держит соединения открытыми.")
     assert not contains("Пул держит соединения.", "Пул держит соединения открытыми.")
+
+
+# The same course must give the same prompt after every upload, or no run could be continued
+
+
+async def test_equal_matches_go_in_the_order_of_the_course(
+    db: AsyncSession, make_user: MakeUser
+) -> None:
+    lesson = (await make_class(db, make_user, "a")).lesson
+    texts = [f"Транзакция номер {word}" for word in ("один", "два", "три", "пять", "шесть")]
+    await add_material(db, lesson, *texts)
+    ids = await search.by_words(db, lesson.course_id, "транзакция", model="bge-m3")
+    found = {chunk.id: chunk.text for chunk in await db.scalars(select(Chunk))}
+    assert [found[chunk_id] for chunk_id in ids] == texts
+
+
+async def test_of_two_equal_scores_the_closer_by_meaning_is_first(
+    db: AsyncSession, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lesson = (await make_class(db, make_user, "a")).lesson
+    await add_material(db, lesson, "Первый", "Второй")
+    one, two = await db.scalars(select(Chunk.id).order_by(Chunk.ordinal))
+    for close, far in ((one, two), (two, one)):
+
+        async def by_meaning(*_: object, **__: object) -> list[tuple[uuid.UUID, float]]:
+            return [(close, 0.9), (far, 0.8)]  # noqa: B023
+
+        async def by_words(*_: object, **__: object) -> list[uuid.UUID]:
+            return [far, close]  # noqa: B023
+
+        monkeypatch.setattr(search, "by_meaning", by_meaning)
+        monkeypatch.setattr(search, "by_words", by_words)
+        query = search.Query("", [])
+        result = await search.search(db, lesson.course_id, [query], model="bge-m3")
+        assert [f.chunk_id for f in result.fragments] == [close, far]
 
 
 # The run
@@ -282,13 +325,34 @@ async def test_a_change_of_the_prompt_starts_a_new_file(
 ) -> None:
     items = [question("q02"), NO_ANSWER]
     first = await run.evaluate(stand, LOCAL, tmp_path, items, NO_HOMEWORK, note="Shared computer.")
-    before = first.read_text("utf-8")
+    before, asked = first.read_text("utf-8"), len(llm.prompts)
     monkeypatch.setattr("app.chat.prompt.VERSION", "chat-test")
     second = await run.evaluate(stand, LOCAL, tmp_path, items, NO_HOMEWORK)
     assert second != first
+    # Not a single old answer was taken over.
+    assert len(llm.prompts) == 2 * asked
     assert first.read_text("utf-8") == before
     assert saved(second)["prompt"] == "chat-test"
     assert report.newest(tmp_path) == {"test-model": second}
+
+
+async def test_answers_that_are_still_true_move_to_the_new_file(
+    stand: Stand, llm: FakeOllama, tmp_path: Path
+) -> None:
+    q02, note = question("q02"), "Shared computer."
+    first = await run.evaluate(stand, LOCAL, tmp_path, [q02], NO_HOMEWORK, note=note)
+    before, asked = first.read_text("utf-8"), len(llm.prompts)
+    # A little lower, so the same question still gets the same prompt.
+    settings = stand.settings.model_copy(update={"min_similarity": 0.09})
+    changed = Stand(**{**vars(stand), "settings": settings})
+    second = await run.evaluate(changed, LOCAL, tmp_path, [q02], NO_HOMEWORK)
+    assert second != first
+    assert first.read_text("utf-8") == before
+    assert len(llm.prompts) == asked
+    assert saved(second)["min_similarity"] == 0.09
+    assert saved(second)["rows"] == saved(first)["rows"]
+    # The old answers bring their warning along.
+    assert saved(second)["notes"] == [note]
 
 
 async def test_asking_everything_anew_does_not_touch_the_old_answers(
@@ -397,13 +461,20 @@ async def test_a_failed_work_does_not_stop_the_others(
     stand: Stand, llm: FakeOllama, reviewing: None, tmp_path: Path
 ) -> None:
     whole = load_homework()
-    bad = whole.works[0].model_copy(update={"id": "w98", "text": "сломайся"})
-    homework = Homework(tasks=whole.tasks, works=[bad, whole.works[0]])
+    good = whole.works[0]
+    reasons = {
+        "нет связи": "no_connection",
+        "ошибка в коде": "KeyError",
+        "один критерий": "other_criteria",
+    }
+    bad = [good.model_copy(update={"id": text, "text": text}) for text in reasons]
+    homework = Homework(tasks=whole.tasks, works=[*bad, good])
     path = await run.evaluate(stand, LOCAL, tmp_path, [], homework)
     rows = saved(path)["rows"]
-    assert (rows["w98"]["status"], rows["w98"]["reason"]) == ("failed", "bad_format")
-    assert rows[whole.works[0].id]["status"] == "graded"
-    assert report.homework_numbers(saved(path), homework)["Works graded"] == "1 of 2"
+    assert {i: row["reason"] for i, row in rows.items() if row["status"] == "failed"} == reasons
+    assert rows[good.id]["status"] == "graded"
+    assert report.homework_numbers(saved(path), homework)["Works graded"] == "1 of 4"
+    assert "1 of 4" in report.render({path.name: saved(path)}, [], homework)
 
 
 async def test_questions_are_measured_without_the_homework_module(
@@ -447,6 +518,8 @@ def test_the_sheet_shows_every_item_and_approves_none(data: Path, tmp_path: Path
     items = [*load_questions(folder=data), *load_homework(data).works]
     assert all(f"\n### {item.id}\n" in text for item in items)
     assert text.count("- [ ] Проверено") == 80
+    assert review.update(data, sheet) == []
+    assert sheet.read_text("utf-8") == text
     assert approved(data) == set()
 
 

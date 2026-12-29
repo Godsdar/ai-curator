@@ -43,15 +43,17 @@ class Draft:
 
 
 async def make_draft(models: Models, provider: Provider, task: Task, work: str) -> Draft:
-    if "сломайся" in work:
-        raise LLMUnavailable("bad_format")
+    if work == "нет связи":
+        raise LLMUnavailable("no_connection")
+    if work == "ошибка в коде":
+        raise KeyError(work)
     prompt = Prompt(system="Проверь работу", user=work, version="stand-in", max_tokens=10)
     async with models.call("homework", provider, prompt) as call:
         async for _ in provider.stream(prompt, call.usage):
             pass
     items = [
         DraftItem(c.id, c.max_score, work[:20], quote_found=True, comment="Заглушка")
-        for c in task.criteria
+        for c in (task.criteria[:1] if work == "один критерий" else task.criteria)
     ]
     return Draft(items, injection_suspected="игнорируй" in work, call_id=call.id)
 

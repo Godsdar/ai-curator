@@ -32,7 +32,7 @@ from app.chat import service
 from app.chat.answering import Answering
 from app.chat.schemas import QuestionIn
 from app.core.config import Settings
-from app.llm.base import LLMError
+from app.llm.base import LLMError, LLMRejected
 from app.llm.models import Choice
 from app.llm.service import save_choice
 from app.llm.tables import LlmCall
@@ -208,8 +208,14 @@ async def grade(
         async with stand.sessions() as db:
             provider = await stand.models.provider(db, choice)
         draft = await reviewing.make_draft(stand.models, provider, task, work.text)
+        if {item.criterion_id for item in draft.items} != work.scores.keys():
+            raise LLMRejected("other_criteria")
     except LLMError as exc:
         row["reason"] = exc.code
+    except Exception as exc:
+        # One work that breaks the code must not cost the results of all the others.
+        say(f"{work.id}: {exc!r}")
+        row["reason"] = type(exc).__name__
     else:
         row |= {
             "status": "graded",

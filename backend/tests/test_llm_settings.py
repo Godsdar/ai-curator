@@ -120,6 +120,18 @@ async def test_a_model_that_has_gone_is_named(admin: httpx.AsyncClient, db: Asyn
     assert (reply["current"]["model"], reply["missing"]) == ("test-model", OPUS["model"])
 
 
+async def test_a_local_model_that_has_gone_is_not_replaced_by_an_external_one(
+    admin: httpx.AsyncClient, claude: FakeClaude, db: AsyncSession
+) -> None:
+    """There is a key, but this school has never agreed to send its texts outside."""
+    db.add(AppSetting(key="llm", value={"provider": "ollama", "model": "old-model"}))
+    await db.commit()
+    reply = (await admin.get(URL)).json()
+    assert (reply["current"]["model"], reply["missing"]) == ("test-model", "old-model")
+    assert (await admin.post(f"{URL}/check")).json()["model"] == "test-model"
+    assert claude.requests == []
+
+
 @pytest.mark.parametrize(
     "body",
     [

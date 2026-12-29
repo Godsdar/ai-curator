@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from app.materials.extract import Block
 
 # About a quarter of a page. Small enough to point at a place, large enough to keep the sense.
-# Five of them make a prompt that a local model reads in five seconds. Decision D46.
+# A local model reads five full ones in about seven seconds. Decision D46.
 MAX_CHARS = 1000
 
 

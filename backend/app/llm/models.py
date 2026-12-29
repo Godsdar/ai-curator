@@ -90,9 +90,13 @@ class Models:
         choices = self.available()
         if saved:
             choice = Choice(saved.value["provider"], saved.value["model"])
-            # The key may have been removed since then: fall back instead of failing every question.
             if choice in choices:
                 return choice
+            # The key or the model may have been removed since then: fall back instead of failing
+            # every question. But a school that chose a local model has not agreed to send its
+            # texts outside, so a local one is replaced only by a local one. Decision D49.
+            if choice.provider == "ollama":
+                return next(c for c in choices if c.provider == "ollama")
         return choices[0]
 
     async def provider(self, db: AsyncSession, choice: Choice | None = None) -> Provider:

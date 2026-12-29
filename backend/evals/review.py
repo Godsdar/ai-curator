@@ -14,7 +14,7 @@ from evals.stand import say
 SHEET = Path(__file__).parent / "REVIEW.md"
 # Ends only at a heading of our own: a note of the owner may contain anything.
 _BLOCK = re.compile(
-    r"^### ([a-z]\d+)\n(.*?)(?=^### [a-z]\d+\n|^## (?:Вопросы|Домашняя работа) |\Z)",
+    r"^### ([a-z]\d+)\n(.*?)(?=^### [a-z]\d+\n|^## (?:Вопросы, на|Домашняя работа «)|\Z)",
     re.DOTALL | re.MULTILINE,
 )
 _TICK = re.compile(r"^- \[([ xXхХ])\] Проверено\n", re.MULTILINE)

@@ -23,7 +23,7 @@ from app.materials.kinds import detect
 from app.materials.models import Chunk, Material
 from app.retrieval import search as retrieval
 from evals.dataset import Question, load_questions
-from evals.run import RESULTS, ask
+from evals.run import RESULTS, ask, find
 from evals.stand import Stand, containers, open_stand, say
 
 SIZES = (1500, 1000, 700, 400)
@@ -97,6 +97,22 @@ def _place(question: Question, fragments: list[retrieval.Fragment]) -> int:
     return hits[0] if hits else 0
 
 
+async def halves(stand: Stand, questions: list[Question]) -> dict[str, dict[str, int]]:
+    """The place of the reference in the merged list and in each half of the search alone."""
+    places = {}
+    for question in questions:
+        if question.has_answer:
+            _, found = await find(stand, question)
+            places[question.id] = {
+                way: next(
+                    (n for n, name in enumerate(found[way], 1)
+                     if question.is_answered_by(stand.texts[name])), 0)
+                for way in ("hybrid", "vectors", "words")
+            }  # fmt: skip
+            say(f"{question.id} {places[question.id]}")
+    return places
+
+
 async def similarities(stand: Stand, questions: list[Question]) -> dict[str, float]:
     found = {}
     for question in questions:
@@ -119,6 +135,7 @@ async def tune(settings: Settings, questions: list[Question], *, asks: bool) -> 
         result: dict[str, Any] = {"prompt": prompts.VERSION}
         result["similarity"] = await similarities(stand, questions)
         if not asks:
+            result["halves"] = await halves(stand, questions)
             return result | {"search": await compare(stand, questions)}
         answers = result["answers"] = {}
         for question in questions:
