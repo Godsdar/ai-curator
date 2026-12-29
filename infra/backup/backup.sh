@@ -58,7 +58,8 @@ fresh() {
 }
 
 daily() {
-  trap 'exit 0' TERM
+  # INT: that is how the image of PostgreSQL asks to be stopped.
+  trap 'exit 0' INT TERM
   while true; do
     # A separate process: "set -e" does not work inside a function called with "||".
     fresh $DAY || bash "$0" once || echo "The copy has failed, next attempt in 10 minutes" >&2
