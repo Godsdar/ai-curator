@@ -2,18 +2,24 @@ import type { ComponentType } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import type { Role } from "./api.ts";
 import { AuthProvider, useAction, useAuth } from "./auth.tsx";
+import { ChatPage } from "./pages/chat.tsx";
 import { CoursePage } from "./pages/course.tsx";
 import { CoursesPage } from "./pages/courses.tsx";
 import { LessonPage } from "./pages/lesson.tsx";
 import { LoginPage } from "./pages/login.tsx";
+import { QuestionsPage } from "./pages/questions.tsx";
 import { UsersPage } from "./pages/users.tsx";
 import { ROLE_NAMES } from "./ui.tsx";
 
 // The first section is the start page.
 const SECTIONS: Record<Role, { path: string; name: string }[]> = {
   student: [{ path: "/courses", name: "Мои курсы" }],
-  teacher: [{ path: "/courses", name: "Мои курсы" }],
-  admin: [{ path: "/users", name: "Пользователи" }, { path: "/courses", name: "Курсы" }],
+  teacher: [{ path: "/courses", name: "Мои курсы" }, { path: "/questions", name: "Вопросы" }],
+  admin: [
+    { path: "/users", name: "Пользователи" },
+    { path: "/courses", name: "Курсы" },
+    { path: "/questions", name: "Вопросы" },
+  ],
 };
 
 /** A page about one object. Another address gives a new page, so nothing is left from the old one. */
@@ -47,6 +53,8 @@ function Shell() {
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/courses/:id" element={<ById page={CoursePage} />} />
           <Route path="/lessons/:id" element={<ById page={LessonPage} />} />
+          {user.role === "student" && <Route path="/courses/:id/chat" element={<ById page={ChatPage} />} />}
+          {user.role !== "student" && <Route path="/questions" element={<QuestionsPage />} />}
           {user.role === "admin" && <Route path="/users" element={<UsersPage />} />}
           <Route path="*" element={<Navigate to={sections[0]!.path} replace />} />
         </Routes>

@@ -1,10 +1,11 @@
 """PostgreSQL connection."""
 
 from collections.abc import AsyncIterator
+from enum import StrEnum
 from typing import Annotated
 
 from fastapi import Depends, Request
-from sqlalchemy import MetaData
+from sqlalchemy import Enum, MetaData
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -53,3 +54,15 @@ async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
 
 
 Db = Annotated[AsyncSession, Depends(get_db)]
+
+
+def text_enum(enum: type[StrEnum], name: str) -> Enum:
+    """Text with CHECK, for the same reasons as the user's role. Decision D22."""
+    return Enum(
+        enum,
+        native_enum=False,
+        create_constraint=True,
+        name=name,
+        length=20,
+        values_callable=lambda members: [m.value for m in members],
+    )

@@ -5,7 +5,9 @@ the users table and would fail on the first material.
 """
 
 import app.auth.models
+import app.chat.models
 import app.courses.models
+import app.llm.tables
 import app.materials.models
 import app.messaging.models
 import app.users.models  # noqa: F401

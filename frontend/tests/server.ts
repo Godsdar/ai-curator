@@ -23,7 +23,9 @@ export function serve(handlers: Record<string, Handler>) {
     // The server reads the body only when the header says that it is JSON.
     const isJson = new Headers(init.headers).get("Content-Type") === "application/json";
     const [status, body] = handler(isJson ? JSON.parse(String(init.body)) : undefined, new URLSearchParams(query), init);
-    return new Response(body === undefined ? null : JSON.stringify(body), { status });
+    // A stream of events is given as it is.
+    const isText = body === undefined || typeof body === "string" || body instanceof ReadableStream;
+    return new Response(isText ? (body as BodyInit) : JSON.stringify(body), { status });
   }) as unknown as typeof fetch;
 }
 

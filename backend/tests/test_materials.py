@@ -45,7 +45,8 @@ def empty_storage(settings: Settings) -> None:
 
 async def process(app: FastAPI, material_id: str) -> None:
     sessions, storage = app.state.session_factory, app.state.storage
-    await process_material(sessions, storage, uuid.UUID(material_id), seconds=20)
+    embedder = app.state.models.embedder
+    await process_material(sessions, storage, embedder, uuid.UUID(material_id), seconds=20)
 
 
 async def events(db: AsyncSession) -> list[OutboxEvent]:

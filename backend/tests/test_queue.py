@@ -20,7 +20,7 @@ from app.core.config import Settings
 from app.materials import processing
 from app.materials.models import Chunk
 from app.materials.processing import process_material
-from app.messaging.broker import RetryPolicy, declare, publish
+from app.messaging.broker import Consumer, RetryPolicy, declare, publish
 from app.messaging.models import OutboxEvent
 from app.messaging.topics import PROCESS_MATERIAL
 from app.scheduler import publish_pending
@@ -40,6 +40,10 @@ class Stand:
         self.material: dict[str, Any] = {}
         self.policy = FAST
 
+    def handlers(self) -> dict[str, Consumer]:
+        models = self.app.state.models
+        return worker.consumers(self.sessions, self.settings, models, self.policy)
+
     async def connect(self) -> AbstractRobustConnection:
         return await aio_pika.connect_robust(self.url)
 
@@ -53,7 +57,7 @@ class Stand:
     async def worker(self) -> AsyncIterator[asyncio.Event]:
         stop = asyncio.Event()
         async with await self.connect() as connection:
-            run = worker.run(connection, self.sessions, self.settings, self.policy, stop)
+            run = worker.run(connection, self.handlers(), self.policy, stop)
             task = asyncio.create_task(run)
             yield stop
             stop.set()
@@ -230,7 +234,7 @@ async def test_worker_that_dies_does_not_lose_the_task(
     with monkeypatch.context() as patch:
         patch.setattr(worker, "process_material", hang)
         connection = await stand.connect()
-        run = worker.run(connection, stand.sessions, stand.settings, FAST, asyncio.Event())
+        run = worker.run(connection, stand.handlers(), FAST, asyncio.Event())
         task = asyncio.create_task(run)
         await asyncio.wait_for(started.wait(), 10)
         task.cancel()

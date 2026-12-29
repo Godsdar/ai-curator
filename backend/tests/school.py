@@ -9,9 +9,11 @@ import httpx
 from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.chat.models import Author, ChatMessage, Handoff, Reason, Thread
 from app.courses.models import Course, Lesson, course_teachers, enrollments
-from app.materials.models import Kind, Material, Status
+from app.materials.models import Chunk, Kind, Material, Status
 from app.users.models import Role
+from mocks.ollama import embed
 from tests.conftest import MakeUser
 
 FILES = Path(__file__).parent / "files"
@@ -27,6 +29,8 @@ class Class:
     teacher: str
     student: str
     student_id: uuid.UUID
+    # Values for the addresses of all routes: /api/lessons/{lesson_id}.
+    ids: dict[str, uuid.UUID]
 
 
 async def make_class(db: AsyncSession, make_user: MakeUser, name: str) -> Class:
@@ -52,9 +56,34 @@ async def make_class(db: AsyncSession, make_user: MakeUser, name: str) -> Class:
         status=Status.FAILED,
         error_code="broken_file",
     )
-    db.add(material)
+    thread = Thread(course_id=course.id, student_id=student.id)
+    db.add_all([material, thread])
+    await db.flush()
+    question = ChatMessage(
+        thread_id=thread.id,
+        author=Author.STUDENT,
+        content=f"Вопрос {name}",
+        client_message_id=uuid.uuid4(),
+    )
+    db.add(question)
+    await db.flush()
+    handoff = Handoff(
+        question_id=question.id,
+        course_id=course.id,
+        student_id=student.id,
+        reason=Reason.STUDENT_ASKED,
+    )
+    db.add(handoff)
     await db.commit()
-    return Class(course, lesson, material, teacher.email, student.email, student.id)
+    ids = {
+        "course_id": course.id,
+        "lesson_id": lesson.id,
+        "material_id": material.id,
+        "thread_id": thread.id,
+        "question_id": question.id,
+        "handoff_id": handoff.id,
+    }
+    return Class(course, lesson, material, teacher.email, student.email, student.id, ids)
 
 
 async def upload(
@@ -66,3 +95,35 @@ async def upload(
         content=body,
         headers={"Content-Disposition": disposition},
     )
+
+
+async def add_material(
+    db: AsyncSession, lesson: Lesson, *texts: str, heading: str = "Раздел"
+) -> Material:
+    material = Material(
+        course_id=lesson.course_id,
+        lesson_id=lesson.id,
+        original_name="m.md",
+        kind=Kind.MARKDOWN,
+        size_bytes=1,
+        sha256=uuid.uuid4().bytes * 2,
+        storage_key=uuid.uuid4().hex,
+        status=Status.READY,
+    )
+    db.add(material)
+    await db.flush()
+    db.add_all(
+        Chunk(
+            material_id=material.id,
+            lesson_id=lesson.id,
+            course_id=lesson.course_id,
+            ordinal=number,
+            text=text,
+            heading_path=[heading],
+            embedding=embed(text),
+            embedding_model="bge-m3",
+        )
+        for number, text in enumerate(texts, 1)
+    )
+    await db.commit()
+    return material

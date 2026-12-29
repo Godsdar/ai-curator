@@ -3,6 +3,7 @@
 A new route missing from the table fails the test, so nobody forgets to decide who may use it.
 """
 
+import re
 import uuid
 from collections.abc import Iterable, Iterator
 from typing import Any
@@ -14,6 +15,7 @@ from sqlalchemy import func, literal_column, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.routing import Route
 
+from app.core.db import Base
 from app.users.models import Role
 from tests.conftest import Login, MakeClient, MakeUser
 from tests.school import Class, make_class
@@ -22,6 +24,7 @@ GUEST = "guest"
 ANYONE: set[str] = {GUEST, *Role}
 SIGNED_IN: set[str] = set(Role)
 ADMIN: set[str] = {Role.ADMIN}
+STUDENT: set[str] = {Role.STUDENT}
 STAFF: set[str] = {Role.TEACHER, Role.ADMIN}
 
 ACCESS: dict[tuple[str, str], set[str]] = {
@@ -45,12 +48,20 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("POST", "/api/courses/{course_id}/lessons"): STAFF,
     ("GET", "/api/lessons/{lesson_id}"): SIGNED_IN,
     ("PATCH", "/api/lessons/{lesson_id}"): STAFF,
-    ("PUT", "/api/lessons/{lesson_id}/progress"): {Role.STUDENT},
+    ("PUT", "/api/lessons/{lesson_id}/progress"): STUDENT,
     ("POST", "/api/lessons/{lesson_id}/materials"): STAFF,
     ("GET", "/api/lessons/{lesson_id}/materials"): STAFF,
     ("GET", "/api/materials/{material_id}"): STAFF,
     ("POST", "/api/materials/{material_id}/retry"): STAFF,
     ("DELETE", "/api/materials/{material_id}"): STAFF,
+    ("GET", "/api/courses/{course_id}/threads"): STUDENT,
+    ("POST", "/api/courses/{course_id}/threads"): STUDENT,
+    ("GET", "/api/threads/{thread_id}"): STUDENT,
+    ("POST", "/api/threads/{thread_id}/messages"): STUDENT,
+    ("POST", "/api/messages/{question_id}/handoff"): STUDENT,
+    ("GET", "/api/handoffs"): STAFF,
+    ("POST", "/api/handoffs/{handoff_id}/answer"): STAFF,
+    ("POST", "/api/handoffs/{handoff_id}/close"): STAFF,
 }
 
 
@@ -91,7 +102,7 @@ async def test_access(
         await make_user(Role(who))
         client = await login(f"{who}@demo.example")
 
-    ids = {name: uuid.uuid4() for name in ("user_id", "course_id", "lesson_id", "material_id")}
+    ids = {name: uuid.uuid4() for name in re.findall(r"{(\w+)}", path)}
     response = await client.request(method, path.format(**ids), json={})
 
     if who in ACCESS[method, path]:
@@ -117,6 +128,15 @@ OWN_ONLY: dict[tuple[str, str], dict[str, Any]] = {
     ("GET", "/api/materials/{material_id}"): {},
     ("POST", "/api/materials/{material_id}/retry"): {},
     ("DELETE", "/api/materials/{material_id}"): {},
+    ("GET", "/api/courses/{course_id}/threads"): {},
+    ("POST", "/api/courses/{course_id}/threads"): {},
+    ("GET", "/api/threads/{thread_id}"): {},
+    ("POST", "/api/threads/{thread_id}/messages"): {
+        "json": {"text": "Чужая беседа?", "client_message_id": str(uuid.uuid4())}
+    },
+    ("POST", "/api/messages/{question_id}/handoff"): {},
+    ("POST", "/api/handoffs/{handoff_id}/answer"): {"json": {"text": "Чужой ответ"}},
+    ("POST", "/api/handoffs/{handoff_id}/close"): {},
 }
 
 
@@ -138,16 +158,11 @@ async def test_another_course_does_not_exist_for_outsiders(
     client = await login(mine.teacher if role == Role.TEACHER else mine.student)
 
     async def send(target: Class) -> httpx.Response:
-        ids = {
-            "course_id": target.course.id,
-            "lesson_id": target.lesson.id,
-            "material_id": target.material.id,
-        }
-        return await client.request(method, path.format(**ids), **OWN_ONLY[method, path])
+        return await client.request(method, path.format(**target.ids), **OWN_ONLY[method, path])
 
     async def everything() -> list[Any]:
-        """All rows that these requests could change, in one comparable value."""
-        tables = ("courses", "lessons", "lesson_progress", "materials", "outbox")
+        """All rows of all tables, in one comparable value."""
+        tables = sorted(Base.metadata.tables)
         rows = [
             (await db.scalars(select(func.to_jsonb(literal_column(name))).select_from(text(name))))
             for name in tables

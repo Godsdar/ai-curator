@@ -80,8 +80,8 @@ Rule: domain modules never import adapters directly, only interfaces. An import 
 
 1. The API checks the size (up to 20 MB), the type by content, and the teacher's rights to the course.
 2. The file is saved to disk. A `materials` record with the `queued` status and an `outbox` row appear in one transaction (D2).
-3. `scheduler` publishes the event. `worker` extracts the text in a separate process (D27), splits it by headings and paragraphs, and in one transaction replaces the chunks and sets `ready`. Vectors are added in stage 3 (D30).
-4. A temporary error (disk, database, later Ollama) is retried with a growing delay. A permanent one (broken file, no text) goes straight to `failed` with a reason.
+3. `scheduler` publishes the event. `worker` extracts the text in a separate process (D27), splits it by headings and paragraphs, computes the vectors, and in one transaction replaces the chunks and sets `ready`.
+4. A temporary error (disk, database, Ollama) is retried with a growing delay. A permanent one (broken file, no text) goes straight to `failed` with a reason.
 
 Delivering the event again is safe: the chunks of a material are replaced as a whole.
 
@@ -177,7 +177,7 @@ erDiagram
 |---|---|---|
 | `users` | email, password_hash, full_name, role (`student`, `teacher`, `admin`), is_active, is_demo | email is unique, ignoring case |
 | `sessions` | user_id, token_hash, expires_at, revoked_at | token_hash is unique |
-| `courses` | title, description, is_published, is_demo; index_version from stage 3 | |
+| `courses` | title, description, is_published, is_demo | |
 | `course_teachers` | course_id, user_id | composite key |
 | `enrollments` | course_id, user_id | composite key |
 | `lessons` | course_id, position, title, body_md, is_published | (course_id, position) is unique |
@@ -188,7 +188,7 @@ erDiagram
 | Table | Main fields | Constraints |
 |---|---|---|
 | `materials` | course_id, lesson_id, uploaded_by, original_name, kind (`pdf`, `docx`, `markdown`), size_bytes, sha256, storage_key, status (`queued`, `processing`, `ready`, `failed`), error_code, status_changed_at | (lesson_id, sha256) is unique: the same file cannot be uploaded twice |
-| `chunks` | material_id, course_id, lesson_id, ordinal, text, heading_path, page_from, page_to; from stage 3 embedding `vector(1024)`, embedding_model, tsv | (material_id, ordinal) is unique; GIN on tsv; index on course_id |
+| `chunks` | material_id, course_id, lesson_id, ordinal, text, heading_path, page_from, page_to, embedding `vector(1024)`, embedding_model, tsv | (material_id, ordinal) is unique; GIN on tsv; index on course_id |
 
 `course_id` is repeated in `chunks` on purpose: every search is filtered by course, and the filter must not depend on a join. A composite foreign key makes it impossible to point at another course.
 
@@ -197,9 +197,9 @@ erDiagram
 | Table | Main fields | Constraints |
 |---|---|---|
 | `chat_threads` | course_id, student_id | |
-| `chat_messages` | thread_id, role (`student`, `assistant`, `teacher`), status (`streaming`, `complete`, `refused`, `interrupted`, `failed`), content, client_message_id, reply_to_id, llm_call_id | (thread_id, client_message_id) is unique: a double click does not create a second question |
+| `chat_messages` | thread_id, author (`student`, `assistant`, `teacher`), status (`streaming`, `complete`, `refused`, `interrupted`, `failed`), content, client_message_id, reply_to_id, llm_call_id | (thread_id, client_message_id) is unique: a double click does not create a second question |
 | `message_citations` | message_id, chunk_id (may become empty), lesson_id, marker, quote | the quote is stored as a copy, so an old answer survives a replaced material |
-| `handoffs` | question_id, course_id, student_id, reason, status (`open`, `answered`, `closed`), answer_message_id, answered_at | a question is handed over once |
+| `handoffs` | question_id, course_id, student_id, reason, status (`open`, `answered`, `closed`), answer_id, closed_by, closed_at | a question is handed over once |
 
 ### Homework
 
@@ -265,7 +265,7 @@ The prefix is `/api`. S: student, T: teacher of the course, A: administrator. So
 | `POST /me/telegram/link`, `DELETE /me/telegram` | S | 6 |
 | `GET /courses/{id}/analytics` | T, A | 7 |
 
-SSE events: `meta` (answer id), `delta` (text), `citation` (number, lesson, quote), `refusal` (reason, whether it was handed over to a person), `done`, `error`.
+SSE events: `meta` (ids of the question and the answer), `delta` (text), `citation` (number, lesson, quote), then one of `done` (the checked text), `refusal` (reason and text), `error` (D36).
 
 Students cannot register themselves: an administrator creates accounts. In the requirements an application ends with a deal in the CRM, not with an account.
 
@@ -305,7 +305,7 @@ Students cannot register themselves: an administrator creates accounts. In the r
 
 ## 8. Cost of the external model
 
-An estimate before any measurement. Assumption: a question takes 4,000 input and 600 output tokens, a homework review 3,000 and 1,500. Anthropic API prices come from a reference dated 10 December 2026 and will be checked again before stage 3.
+An estimate before any measurement. Assumption: a question takes 4,000 input and 600 output tokens, a homework review 3,000 and 1,500. Anthropic API prices were checked on the official page on 29 December 2026.
 
 | Model | Input / output per 1M | One question | Evaluation (60 + 20) | 75,000 questions a month |
 |---|---|---|---|---|
@@ -357,7 +357,7 @@ The last column matches the upper load estimate from section 1. During developme
 ## 12. What the machine check showed
 
 - Docker 29, Compose 2.40, uv, Bun 1.3, Python 3.12, git and gh are installed.
-- Ollama runs on port 11434, and `gemma4:12b-it-qat` is already downloaded. Vectors will need `bge-m3` (1.2 GB), to be downloaded in stage 3 after approval (D30).
+- Ollama runs on port 11434, and `gemma4:12b-it-qat` is already downloaded. Vectors come from `bge-m3` (1.2 GB), downloaded in stage 3.
 - Port 3000 is taken by another process, so Grafana will get 3001. Other containers on the machine are left alone.
 - 44 GB of disk space is free.
 

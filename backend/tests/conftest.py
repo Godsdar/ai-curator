@@ -23,10 +23,12 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from app.core.config import Settings
 from app.core.db import Base
+from app.llm.models import Models
 from app.main import create_app
 from app.users.models import Role, User
 from app.users.schemas import UserCreate
 from app.users.service import create_user
+from mocks.ollama import FakeOllama
 
 # Socket path inside the Docker virtual machine. Without it testcontainers on Colima tries
 # to mount a path from the Mac that is not there. On Linux and Docker Desktop it is the same.
@@ -89,6 +91,9 @@ def settings(
             "storage_dir": tmp_path_factory.mktemp("materials"),
             "max_upload_bytes": 1024 * 1024,
             "material_timeout_seconds": 20,
+            "ollama_models": ["test-model"],
+            # The imitation compares words, so its numbers are lower than those of a real model.
+            "min_similarity": 0.1,
         }
     )
 
@@ -101,7 +106,22 @@ async def running_app(settings: Settings) -> AsyncIterator[FastAPI]:
 
 
 @pytest.fixture
-async def app(running_app: FastAPI) -> FastAPI:
+async def llm(running_app: FastAPI, settings: Settings) -> AsyncIterator[FakeOllama]:
+    """An imitation behind the real adapter: the requests and answers are real HTTP messages."""
+    fake = FakeOllama()
+    before = running_app.state.models
+    running_app.state.models = models = Models(
+        settings,
+        running_app.state.session_factory,
+        ollama_transport=httpx.ASGITransport(fake.app),
+    )
+    yield fake
+    await models.close()
+    running_app.state.models = before
+
+
+@pytest.fixture
+async def app(running_app: FastAPI, llm: FakeOllama) -> FastAPI:
     """The application with an empty database and cache.
 
     Tables are cleared instead of rolling back a shared transaction: handlers really
