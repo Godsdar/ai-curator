@@ -16,11 +16,19 @@ from app.users.models import Role, User
 
 HERE = Path(__file__).parent
 TITLE = "PostgreSQL для бэкенд-разработчиков"
-DESCRIPTION = "Демокурс: индексы, планы запросов и транзакции. Школа и люди вымышлены."
+DESCRIPTION = "Демокурс: запросы, индексы, транзакции и миграции. Школа и люди вымышлены."
+# The name of the material. The text of the lesson has the same name and is always Markdown.
 LESSONS = (
     ("Индексы: почему запрос стал быстрее", "1-indexes.md"),
     ("EXPLAIN: как прочитать план запроса", "2-explain.md"),
     ("Транзакции и уровни изоляции", "3-transactions.md"),
+    ("Соединения таблиц и подзапросы", "4-joins.md"),
+    ("Группировка и оконные функции", "5-aggregates.md"),
+    ("Типы данных и ограничения", "6-types.md"),
+    ("Версии строк и VACUUM", "7-vacuum.md"),
+    ("JSONB и поиск по тексту", "8-jsonb.md"),
+    ("Подключения и пул соединений", "9-connections.pdf"),
+    ("Изменение схемы без остановки", "10-migrations.docx"),
 )
 
 
@@ -41,7 +49,7 @@ async def seed_course(db: AsyncSession, storage: FileStorage, *, limit: int) -> 
             course_id=course.id,
             position=position,
             title=title,
-            body_md=(HERE / "lessons" / file).read_text(encoding="utf-8"),
+            body_md=(HERE / "lessons" / file).with_suffix(".md").read_text(encoding="utf-8"),
             is_published=True,
         )
         for position, (title, file) in enumerate(LESSONS, 1)

@@ -90,9 +90,13 @@ class Models:
         choices = self.available()
         if saved:
             choice = Choice(saved.value["provider"], saved.value["model"])
-            # The key may have been removed since then: fall back instead of failing every question.
             if choice in choices:
                 return choice
+            # The key or the model may have been removed since then: fall back instead of failing
+            # every question. But a school that chose a local model has not agreed to send its
+            # texts outside, so a local one is replaced only by a local one. Decision D49.
+            if choice.provider == "ollama":
+                return next(c for c in choices if c.provider == "ollama")
         return choices[0]
 
     async def provider(self, db: AsyncSession, choice: Choice | None = None) -> Provider:
@@ -102,20 +106,20 @@ class Models:
         if self._claude is None:
             raise LLMUnavailable("no_key")
         # Checked here, so no part of the application can forget about it.
-        if await self._is_over_budget(db):
+        if await self.spent_today(db) >= Decimal(str(self._settings.daily_cost_limit_usd)):
             raise LLMUnavailable("over_budget")
         names = await db.scalars(select(User.full_name))
         # The dictionaries load for a moment, and the event loop must not wait for them.
         masker = await asyncio.to_thread(Masker, list(names))
         return Claude(self._claude, choice.model, masker)
 
-    async def _is_over_budget(self, db: AsyncSession) -> bool:
+    async def spent_today(self, db: AsyncSession) -> Decimal:
         """Counted in PostgreSQL, not in Redis: the limit on money must survive a restart."""
         today = func.date_trunc("day", func.now())
         spent = await db.scalar(
             select(func.coalesce(func.sum(LlmCall.cost_usd), 0)).where(LlmCall.created_at >= today)
         )
-        return Decimal(spent or 0) >= Decimal(str(self._settings.daily_cost_limit_usd))
+        return Decimal(spent or 0)
 
     @asynccontextmanager
     async def call(self, purpose: str, provider: Provider, prompt: Prompt) -> AsyncIterator[Call]:

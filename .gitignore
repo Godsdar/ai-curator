@@ -14,3 +14,7 @@ dist/
 *.tsbuildinfo
 playwright-report/
 test-results/
+
+# A running evaluation
+backend/evals/results/.lock
+backend/evals/results/*.tmp

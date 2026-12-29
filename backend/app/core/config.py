@@ -38,9 +38,9 @@ class Settings(BaseSettings):
     # Protects the school's money from a mistake in the code and from an eager student.
     daily_cost_limit_usd: float = Field(default=5, ge=0)
     questions_per_hour: int = Field(default=30, ge=1)
-    # Below this similarity a question is not about the course, and no model is asked.
-    # Tuned on separate questions, see evals/README.md.
-    min_similarity: float = Field(default=0.5, ge=0, le=1)
+    # Below this similarity a question is not about the course, and no model is asked. Low on
+    # purpose: whether a close topic has an answer is for the model to decide. Decision D46.
+    min_similarity: float = Field(default=0.45, ge=0, le=1)
 
     # The unsafe value must be switched on explicitly, so the default is True.
     cookie_secure: bool = True
