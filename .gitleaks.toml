@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+# Every raw answer of an evaluation has "key": a short hash of the question and the settings, so
+# that a second run knows what has been asked. It looks like a secret and is not one. Anything
+# else in the same folder is still checked.
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^backend/evals/results/.*\.json$''']
+regexes = ['''^\s*"key": "[0-9a-f]{16}",?\s*$''']

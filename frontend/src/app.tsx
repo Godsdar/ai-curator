@@ -7,6 +7,7 @@ import { CoursePage } from "./pages/course.tsx";
 import { CoursesPage } from "./pages/courses.tsx";
 import { LessonPage } from "./pages/lesson.tsx";
 import { LoginPage } from "./pages/login.tsx";
+import { ModelsPage } from "./pages/models.tsx";
 import { QuestionsPage } from "./pages/questions.tsx";
 import { ReviewPage } from "./pages/review.tsx";
 import { ReviewsPage } from "./pages/reviews.tsx";
@@ -25,6 +26,7 @@ const SECTIONS: Record<Role, { path: string; name: string }[]> = {
     { path: "/users", name: "Пользователи" },
     { path: "/courses", name: "Курсы" },
     { path: "/questions", name: "Вопросы" },
+    { path: "/models", name: "Модели" },
   ],
 };
 
@@ -62,6 +64,7 @@ function Shell() {
           {user.role === "student" && <Route path="/courses/:id/chat" element={<ById page={ChatPage} />} />}
           {user.role !== "student" && <Route path="/questions" element={<QuestionsPage />} />}
           {user.role === "admin" && <Route path="/users" element={<UsersPage />} />}
+          {user.role === "admin" && <Route path="/models" element={<ModelsPage />} />}
           {user.role === "teacher" && <Route path="/reviews" element={<ReviewsPage />} />}
           {user.role === "teacher" && <Route path="/reviews/:id" element={<ById page={ReviewPage} />} />}
           <Route path="*" element={<Navigate to={sections[0]!.path} replace />} />

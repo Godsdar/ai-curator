@@ -18,6 +18,7 @@ from app.core.middleware import OriginCheckMiddleware, RequestContextMiddleware
 from app.courses.router import router as courses_router
 from app.homework.router import router as homework_router
 from app.llm.models import Models
+from app.llm.router import router as llm_router
 from app.materials.router import router as materials_router
 from app.materials.storage import FileStorage
 from app.users.router import router as users_router
@@ -32,6 +33,7 @@ ROUTERS = (
     materials_router,
     chat_router,
     homework_router,
+    llm_router,
 )
 
 

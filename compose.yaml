@@ -13,7 +13,7 @@ x-backend-env: &backend-env
   APP_OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
   APP_OLLAMA_MODELS: '["${OLLAMA_MODEL:-gemma4:12b-it-qat}"]'
   APP_DAILY_COST_LIMIT_USD: ${DAILY_COST_LIMIT_USD:-5}
-  APP_MIN_SIMILARITY: ${MIN_SIMILARITY:-0.5}
+  APP_MIN_SIMILARITY: ${MIN_SIMILARITY:-0.45}
 
 # Ollama runs on the computer itself, where it can use the graphics card. Decision D15.
 # Docker Desktop knows this name, Linux needs the line.

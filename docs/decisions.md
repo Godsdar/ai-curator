@@ -359,3 +359,51 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Why one attempt at a time.** Otherwise a teacher reviews a text that the student has already replaced, and a double click makes two works.
 - **Added beyond the plan.** `GET /lessons/{id}/assignments`: without it the page of a lesson does not know what to show. `is_published` for assignments, as for lessons.
 - **Downsides.** A mistake in a criterion found after the first work means a new assignment. The deadline never closes an assignment by itself.
+
+# Stage 5 (29 December 2026)
+
+## D45. References are quotes, and only the owner approves them
+
+- **Decision.** 40 questions with an answer, 20 without, 20 homework works, and 15 more questions only for tuning. A reference is a quote and the name of its file; a few questions have several acceptable quotes. For a question without an answer the set lists words that must not occur in the course. Tests check both. The owner reads `backend/evals/REVIEW.md`, puts ticks and notes, and runs `make approve`.
+- **Options.** Numbers of fragments; a second model that judges the answers.
+- **Why.** Numbers change with every change in splitting. A model as a judge would need a check of its own, and "the link leads to the right place" can be counted without one.
+- **Unapproved items are measured too.** The plan said they would not be. But then there would be no numbers at all before the owner has read 80 items. The report counts the approved ones in its first lines and says that the rest is agreement with a draft.
+- **A tick belongs to a text.** If a reference changes after it was approved, the tick is removed.
+- **Downsides.** AI wrote both the course and the questions, so their words may be closer than in real life. A right link does not prove that every sentence of the answer is right.
+
+## D46. The threshold is 0.45, fragments are up to 1,000 characters, equal places have an order
+
+Measured on the 15 tuning questions, 9 of them with an answer. One question is 11%, so a difference of one or two proves nothing. Raw numbers are in `backend/evals/results/tuning-*.json`.
+
+- **Threshold: 0.45, it was 0.5.** Questions with an answer had a similarity of 0.531-0.636, those without 0.390-0.564. They overlap, so no threshold can tell them apart. It only stops what is clearly not about the course ("recommend a film", 0.390). Everything else goes to the model, which refused all 6 questions without an answer and answered 9 of 9 with a right link, with the prompt that was already there. So the prompt has not been changed.
+- **Fragments: up to 1,000 characters, it was 1,500.** The quality is the same: the reference is among the first five for 9 of 9 with both, and in the same places. At 700 and 400 characters it is 8 of 9. The reason is time: five full fragments make a prompt of about 1,800 tokens instead of 2,400, and the local model reads 270 tokens a second (D47). The demo course hardly changes, 111 fragments instead of 108, because its sections are short. Long texts without headings gain the most, and the quality on them has not been measured.
+- **Candidates: 20, as before.** 10, 20 and 40 all give 9 of 9.
+- **Both searches stay.** On the tuning questions they find 9 of 9 together, vectors alone 8, words alone 5. On the 40 main questions it is the other way round by one: 37 together, 38 by vectors alone, which also put the reference first more often (32 against 28). The intervals overlap, and the main set must not be used for choosing. A larger tuning set could decide whether words should weigh less.
+- **`ts_rank_cd` stays.** `ts_rank` is faster, 67 ms against 92 ms on 10,000 fragments, but with 20 candidates it moves one reference from the 2nd place to the 7th: 8 of 9 instead of 9 of 9. Saving 25 ms of a 7-second answer is not worth even an uncertain loss.
+- **Equal places have a fixed order now.** Two fragments often get equal scores: the first of one list and the first of the other. They were ordered by random ids, so the same course gave different answers after every upload. Now the closer one by meaning goes first, then the order of the course. The first tuning run was made before this fix, and there fragments of 1,000 characters looked better than 1,500 (6 first places against 4). That was the luck of the ids.
+- **Downsides.** Materials uploaded earlier keep their old fragments until they are processed again.
+
+## D47. Why the local model starts slowly
+
+- **Measured** on an Apple M4 Pro with 24 GB, Ollama 0.40, `gemma4:12b-it-qat`. The model reads 250-290 tokens a second whatever the batch size and writes about 30. So the time to the first text is the length of the prompt: 920 tokens take 3.4 s, 1,356 take 4.9 s.
+- **The common beginning of the prompt is not reused.** Ollama can continue from a cached beginning, but for this model it reported "forcing full prompt re-processing" unless the fragments were the same too. The order of the parts is already right for a cache, there is nothing to move.
+- **Decision.** Two cheap changes. `keep_alive` is 30 minutes instead of 5: loading takes 4.0 s for this model and 5.4 s for `bge-m3`, and the first request after a quiet period took 6-11 s. And fragments are shorter (D46).
+- **Options.** A smaller model; fewer fragments; a preliminary request with only the system part, which was tried and did not help.
+- **Downsides.** Both models occupy memory for half an hour after the last question.
+
+## D48. How the evaluation runs
+
+- **Decision.** `make eval` starts its own PostgreSQL and Redis, applies the migrations, loads the demo course through the real processing and asks through the same `Answering` that serves students, one question at a time after a warm-up, with the cache of answers emptied. Without a key it measures the local model, with a key also the external one.
+- **Raw rows first, numbers later.** The file keeps what was found, said and spent for every question. The report is computed from the rows and today's references, so a corrected reference changes the numbers without asking a model again.
+- **It can be stopped at any moment.** A row is saved after every answer with a hash of everything it depends on: the model and the whole prompt. The same command asks only what is missing, failed or has changed. When anything in the setup changes, a new file starts and the old one stays. A failed attempt stays in the file after it is repeated. `AGAIN=1` asks everything anew, which is needed for clean times.
+- **Imitations are never measured.** The command checks that the models are installed in Ollama and that the address of Claude is the real one. The way through Claude is covered by tests with an imitation, and their numbers go to a temporary folder.
+- **Options.** A ready framework such as Ragas: it judges with a model and does not go through our refusals and checks of links.
+- **Downsides.** Times depend on what else the computer is doing. The report cannot notice that, it can only carry a note (`NOTE="..."`).
+
+## D49. The administrator chooses the model on a page
+
+- **Decision.** The choice is one row in `app_settings`, and the next question already uses it. The page says that an external model gets the texts, and what is hidden before that, as soon as such a model is selected and not after saving. It shows today's spending, the limit and whether there is a key.
+- **Keys and limits stay in the environment.** The page never receives the key. An administrator's stolen session must not give away the key or lift the limit on money.
+- **The check is a real request.** It asks the search model and the chosen model a tiny question with a limit of 30 seconds, and writes it to the call log like any other. It is limited to 10 a minute, because with an external model it costs money.
+- **If the chosen model disappears** (the key was removed, another model in the settings), another one answers, and the page says so. Refusing every question would be worse. A local model is replaced only by a local one: a school that chose it has not agreed to send texts outside.
+- **Downsides.** Nobody is notified about a replacement, it is seen only on the page. Before the first choice an external model answers if there is a key.

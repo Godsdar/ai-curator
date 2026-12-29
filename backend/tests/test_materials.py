@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cli import seed_demo
 from app.core.config import Settings
-from app.demo.course import seed_course
+from app.demo.course import LESSONS, seed_course
 from app.materials import processing, service
 from app.materials.extract import ExtractError
 from app.materials.models import Chunk, Kind, Material, Status
@@ -356,8 +356,11 @@ async def test_demo_course_is_created_once(app: FastAPI, db: AsyncSession) -> No
     assert await seed_course(db, storage, limit=1024 * 1024) is True
     assert await seed_course(db, storage, limit=1024 * 1024) is False
     materials = list(await db.scalars(select(Material)))
-    assert len(materials) == 3
+    assert sorted(m.original_name for m in materials) == sorted(file for _, file in LESSONS)
     for material in materials:
         await process(app, str(material.id))
         await db.refresh(material)
-        assert material.status == Status.READY
+        assert material.status == Status.READY, material.original_name
+    # One of each kind, and enough similar fragments for an honest test of the search.
+    assert {m.kind for m in materials} == set(Kind)
+    assert (await db.scalar(select(func.count()).select_from(Chunk)) or 0) >= 80

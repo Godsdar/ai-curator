@@ -68,6 +68,32 @@ export interface Chunk {
   page_to: number | null;
 }
 
+export interface LlmModel {
+  provider: string;
+  model: string;
+  /** The texts leave the school. */
+  is_external: boolean;
+  input_price: string | null;
+  output_price: string | null;
+}
+
+export interface LlmSettings {
+  current: LlmModel;
+  available: LlmModel[];
+  /** The chosen model, if it cannot be used now and another one answers instead. */
+  missing: string | null;
+  has_key: boolean;
+  spent_today_usd: string;
+  daily_limit_usd: number;
+}
+
+export interface LlmCheck {
+  model: string;
+  ok: boolean;
+  latency_ms: number;
+  message: string;
+}
+
 export type Person = Pick<User, "id" | "full_name" | "email">;
 export type Members = "teachers" | "students";
 export type CourseChanges = Partial<Pick<Course, "title" | "description" | "is_published">>;
@@ -277,6 +303,10 @@ export const api = {
   createUser: (user: NewUser) => request<User>("POST", "/admin/users", user),
   updateUser: (id: string, changes: UserChanges) =>
     request<User>("PATCH", `/admin/users/${id}`, changes),
+  llmSettings: () => request<LlmSettings>("GET", "/admin/settings/llm"),
+  chooseModel: ({ provider, model }: LlmModel) =>
+    request<LlmSettings>("PUT", "/admin/settings/llm", { provider, model }),
+  checkModel: () => request<LlmCheck>("POST", "/admin/settings/llm/check"),
 
   courses: () => request<{ items: Course[] }>("GET", "/courses"),
   course: (id: string) => request<CourseDetails>("GET", `/courses/${id}`),
