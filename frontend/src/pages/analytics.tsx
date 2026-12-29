@@ -60,6 +60,8 @@ function Report({ id, days }: { id: string; days: number }) {
   );
 }
 
+/** After "из": 1 ученика, 21 ученика, 5 учеников. */
+const ofStudents = (n: number) => new Intl.PluralRules("ru").select(n) === "one" ? "ученика" : "учеников";
 const percent = (part: number, all: number) => `${Math.round((part / all) * 100)}%`;
 
 function Questions({ data: { questions: q, students } }: { data: CourseAnalytics }) {
@@ -72,7 +74,7 @@ function Questions({ data: { questions: q, students } }: { data: CourseAnalytics
         <div className="scroll" tabIndex={0}>
           <table className="figures">
             <tbody>
-              <Row name="Задано вопросов" value={q.total} note={`спрашивали ${q.students} из ${students} учеников`} />
+              <Row name="Задано вопросов" value={q.total} note={`спрашивали ${q.students} из ${students} ${ofStudents(students)}`} />
               <Row name="Куратор ответил сам" value={q.by_curator} note={percent(q.by_curator, q.total)} />
               <Row name="Передано преподавателю" value={handedOver} note={percent(handedOver, q.total)} />
               {reasons.map(([reason, count]) => <Row key={reason} name={REASONS[reason]} value={count} isPart />)}

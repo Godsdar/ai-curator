@@ -1,6 +1,6 @@
 # AI Curator for an Online School: plan (stage 0)
 
-Date: 28 December 2026. There was no code yet when this was written; it is a design. The reasons for each choice and the rejected options are in [decisions.md](decisions.md); references such as "D3" point there.
+Date: 28 December 2026. Written before the first line of code and corrected where the code turned out differently. All eight stages are built; what is not verified is listed in the [README](../README.md). The reasons for each choice and the rejected options are in [decisions.md](decisions.md); references such as "D3" point there.
 
 ## 1. What we are building and what we are not
 
@@ -66,9 +66,10 @@ backend/app/
   messaging/  outbox, queues, retries
   core/       settings, database, logs, metrics
 frontend/     React, TypeScript, Bun
-crm_mock/     Bitrix24 mock, a separate container
-evals/        quality evaluation set and its runner
-infra/        nginx, prometheus, grafana
+backend/mocks/  imitations of Claude, Ollama, Bitrix24 and Telegram
+backend/evals/  quality evaluation set and its runner
+e2e/          scenarios in a real browser
+infra/        nginx, prometheus, grafana, backup
 docs/
 ```
 
@@ -187,7 +188,7 @@ erDiagram
 
 | Table | Main fields | Constraints |
 |---|---|---|
-| `materials` | course_id, lesson_id, uploaded_by, original_name, kind (`pdf`, `docx`, `markdown`), size_bytes, sha256, storage_key, status (`queued`, `processing`, `ready`, `failed`), error_code, status_changed_at | (lesson_id, sha256) is unique: the same file cannot be uploaded twice |
+| `materials` | course_id, lesson_id, uploaded_by, original_name, kind (`pdf`, `docx`, `markdown`, which also covers plain text and subtitles), size_bytes, sha256, storage_key, status (`queued`, `processing`, `ready`, `failed`), error_code, status_changed_at | (lesson_id, sha256) is unique: the same file cannot be uploaded twice |
 | `chunks` | material_id, course_id, lesson_id, ordinal, text, heading_path, page_from, page_to, embedding `vector(1024)`, embedding_model, tsv | (material_id, ordinal) is unique; GIN on tsv; index on course_id |
 
 `course_id` is repeated in `chunks` on purpose: every search is filtered by course, and the filter must not depend on a join. A composite foreign key makes it impossible to point at another course.
@@ -228,7 +229,7 @@ After the first submission the criteria of an assignment cannot be changed: othe
 | `llm_calls` | purpose, provider, model, prompt_version, input_tokens, output_tokens, cost_usd, ttft_ms, latency_ms, status | request texts are not stored here |
 | `app_settings` | key, value, updated_by, updated_at | non-secret settings only |
 
-The plan had 28 tables, `processed_events` turned out not to be needed. Six are missing from the diagram to keep it readable: `lesson_progress`, `telegram_link_tokens`, `outbox`, `processed_events`, `llm_calls`, `app_settings`. Tables appear stage by stage, not in a single migration.
+`processed_events` was planned and turned out not to be needed. Six are missing from the diagram to keep it readable: `lesson_progress`, `telegram_link_tokens`, `outbox`, `processed_events`, `llm_calls`, `app_settings`. Tables appear stage by stage, not in a single migration.
 
 ## 5. API
 
@@ -238,11 +239,12 @@ The prefix is `/api`. S: student, T: teacher of the course, A: administrator. So
 |---|---|---|
 | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | everyone | 1 |
 | `GET, POST /admin/users`, `PATCH /admin/users/{id}` | A | 1 |
-| `GET /health/live`, `GET /health/ready`, `GET /metrics` (closed to the outside) | system | 1, 7 |
+| `GET /health/live`, `GET /health/ready`; metrics are on a port of their own (D57) | system | 1, 7 |
 | `GET /courses`, `GET /courses/{id}` | S, T, A: own only | 2 |
 | `POST /courses`, `PATCH /courses/{id}` | A | 2 |
 | `PUT, DELETE /courses/{id}/teachers/{user_id}` | A | 2 |
 | `PUT, DELETE /courses/{id}/students/{user_id}` | A | 2 |
+| `POST /courses/{id}/students` (a pasted list) | A | 7 |
 | `GET /courses/{id}/people` | A | 2 |
 | `POST /courses/{id}/lessons`, `PATCH /lessons/{id}` | T, A | 2 |
 | `GET /lessons/{id}` | S, T, A: own only | 2 |
@@ -253,7 +255,7 @@ The prefix is `/api`. S: student, T: teacher of the course, A: administrator. So
 | `POST /threads/{id}/messages` (SSE response) | S | 3 |
 | `POST /messages/{id}/handoff` ("ask the teacher") | S | 3 |
 | `GET /handoffs`, `POST /handoffs/{id}/answer`, `POST /handoffs/{id}/close` | T | 3 |
-| `POST /lessons/{id}/assignments`, `PATCH /assignments/{id}` | T | 4 |
+| `GET, POST /lessons/{id}/assignments`, `PATCH /assignments/{id}` | T | 4 |
 | `GET /assignments/{id}`, `POST /assignments/{id}/submissions` | S | 4 |
 | `GET /me/submissions`, `GET /me/submissions/{id}` (without the draft) | S | 4 |
 | `GET /reviews/queue`, `GET /reviews/{submission_id}` | T | 4 |
@@ -322,7 +324,7 @@ The last column matches the upper load estimate from section 1. During developme
 - **CI, GitHub Actions.** Linter and formatting (ruff), types (mypy and `tsc`), pytest with PostgreSQL and RabbitMQ in containers, `bun test`. Playwright is added in stage 7. CI never calls a real model, only a fake one with preset answers.
 - **Logs.** Structured, JSON to stdout, with a `request_id` that passes from the request into the event and the handler. Texts of questions and submissions and personal data are not logged.
 - **Prometheus metrics.** HTTP time and errors; time to the first text; tokens and cost per model; share of refusals by reason; queue length, retries and dead letters; CRM and Telegram errors; cache hits. Labels contain no user ids.
-- **Grafana.** One dashboard is kept in the repository as a file.
+- **Grafana.** Two dashboards and eight alerts are kept in the repository as files.
 - **Student progress.** Completed lessons and submission statuses.
 - **Teacher analytics.** Queries on existing tables: unanswered questions by lesson, time until the teacher answers, share of drafts accepted without changes, average score correction.
 

@@ -156,7 +156,7 @@ ssh -L 3001:127.0.0.1:3001 server    # then http://localhost:3001, user admin, G
 
 ## Not checked on a real server
 
-- A certificate from the real Let's Encrypt and its renewal. Checked with Pebble: the first certificate, the redirect, a renewal without a restart.
+- A certificate from the real Let's Encrypt and its renewal. Checked with Pebble: the first certificate, the redirect, a renewal without a restart, all eight browser scenarios over HTTPS.
 - Work on amd64: everything was run on arm64.
 - The download of `bge-m3` by the container. A small model was downloaded the same way, and `bge-m3` itself was run in the container from the files of this computer.
 - Memory and speed under load, the time of an update, a building on 2 processors and 4 GB.
