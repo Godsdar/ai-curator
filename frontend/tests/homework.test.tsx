@@ -97,18 +97,25 @@ test("a student sees the published result and starts the next attempt from the o
   expect(input("Ваша работа, попытка 2").value).toBe(WORK);
 });
 
-test("no more attempts and a closed assignment offer no form", async () => {
+test("after the last attempt there is no form, and the earlier attempt can be opened", async () => {
   const reviewed: Submission = { ...SENT, id: "s2", attempt_no: 2, status: "reviewed" };
-  const earlier: Submission = { ...SENT, status: "reviewed" };
-  openTask({ submissions: [reviewed, earlier], is_published: false }, {
+  openTask({ submissions: [reviewed, { ...SENT, status: "reviewed" }] }, {
     "GET /api/me/submissions/s2": () => [200, { ...reviewed, text: WORK, result: RESULT }],
   });
   expect(await screen.findByText("Итого: 6 из 8")).toBeTruthy();
-  expect(screen.getByText("Задание закрыто, новые работы не принимаются.")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Сдать ещё раз" })).toBeNull();
+  expect(screen.queryAllByRole("button", { name: "Сдать ещё раз" }).length).toBe(0);
   // The earlier attempt is loaded only when it is opened.
   expect(screen.getByText("Попытка 1")).toBeTruthy();
   expect(requests).not.toContain("GET /api/me/submissions/s1");
+});
+
+test("a closed assignment shows the result and takes no new works", async () => {
+  openTask({ submissions: [{ ...SENT, status: "reviewed" }], is_published: false }, {
+    "GET /api/me/submissions/s1": () => [200, { ...SENT, status: "reviewed", text: WORK, result: RESULT }],
+  });
+  expect(await screen.findByText("Итого: 6 из 8")).toBeTruthy();
+  expect(screen.getByText("Задание закрыто, новые работы не принимаются.")).toBeTruthy();
+  expect(screen.queryAllByRole("button", { name: "Сдать ещё раз" }).length).toBe(0);
 });
 
 function openEditing(items: Assignment[], more: Record<string, Handler> = {}) {
