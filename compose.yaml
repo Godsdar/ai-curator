@@ -146,6 +146,9 @@ services:
   ollama:
     profiles: [ollama]
     image: ollama/ollama:0.40.26
+    environment:
+      # Never unload the model: the first question after a break waited 9 seconds, now under one.
+      OLLAMA_KEEP_ALIVE: "-1"
     volumes:
       - ollama:/root/.ollama
     healthcheck:
