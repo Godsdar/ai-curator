@@ -13,11 +13,12 @@ from app.core.config import MessagingSettings, Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
 from app.core.process import hide_from_children
+from app.homework import drafting
 from app.llm.models import Models
 from app.materials.processing import Sessions, mark_failed, mark_waiting, process_material
 from app.materials.storage import FileStorage
 from app.messaging.broker import Consumer, Payload, RetryPolicy, declare
-from app.messaging.topics import PROCESS_MATERIAL
+from app.messaging.topics import PROCESS_MATERIAL, REVIEW_HOMEWORK
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,10 @@ def consumers(
     sessions: Sessions, settings: Settings, models: Models, policy: RetryPolicy
 ) -> dict[str, Consumer]:
     """A handler for every topic."""
-    return {PROCESS_MATERIAL: material_consumer(sessions, settings, models, policy)}
+    return {
+        PROCESS_MATERIAL: material_consumer(sessions, settings, models, policy),
+        REVIEW_HOMEWORK: homework_consumer(sessions, models, policy),
+    }
 
 
 def material_consumer(
@@ -54,6 +58,22 @@ def material_consumer(
 
 def _id(payload: Payload) -> uuid.UUID:
     return uuid.UUID(payload["material_id"])
+
+
+def homework_consumer(sessions: Sessions, models: Models, policy: RetryPolicy) -> Consumer:
+    def submission_id(payload: Payload) -> uuid.UUID:
+        return uuid.UUID(payload["submission_id"])
+
+    async def handle(payload: Payload) -> None:
+        await drafting.draft_review(sessions, models, submission_id(payload))
+
+    async def before_retry(payload: Payload) -> None:
+        await drafting.mark_waiting(sessions, submission_id(payload))
+
+    async def give_up(payload: Payload) -> None:
+        await drafting.mark_failed(sessions, submission_id(payload), "retries_exhausted")
+
+    return Consumer(handle, before_retry=before_retry, give_up=give_up, attempts=policy.attempts)
 
 
 async def run(

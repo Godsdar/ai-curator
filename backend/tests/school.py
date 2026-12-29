@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.models import Author, ChatMessage, Handoff, Reason, Thread
 from app.courses.models import Course, Lesson, course_teachers, enrollments
+from app.homework.models import Assignment, CriterionRow, Submission
 from app.materials.models import Kind, Material, Status
 from app.users.models import Role
 from tests.conftest import MakeUser
@@ -30,6 +31,11 @@ class Class:
     student_id: uuid.UUID
     # Values for the addresses of all routes: /api/lessons/{lesson_id}.
     ids: dict[str, uuid.UUID]
+
+
+def criterion_id(name: str) -> uuid.UUID:
+    """Known in advance: a review names every criterion in its body."""
+    return uuid.uuid5(uuid.NAMESPACE_OID, name)
 
 
 async def make_class(db: AsyncSession, make_user: MakeUser, name: str) -> Class:
@@ -73,6 +79,38 @@ async def make_class(db: AsyncSession, make_user: MakeUser, name: str) -> Class:
         reason=Reason.STUDENT_ASKED,
     )
     db.add(handoff)
+    # One assignment without works, and another with a work that waits for a review.
+    assignment, submitted = (
+        Assignment(
+            lesson_id=lesson.id,
+            title=f"Задание {name}",
+            instructions_md="Опишите индекс.",
+            max_attempts=2,
+            is_published=True,
+        )
+        for _ in range(2)
+    )
+    db.add_all([assignment, submitted])
+    await db.flush()
+    submission = Submission(
+        assignment_id=submitted.id, student_id=student.id, attempt_no=1, text=f"Работа {name}"
+    )
+    db.add_all(
+        [
+            CriterionRow(
+                assignment_id=assignment.id, position=1, title="Смысл", description="", max_score=5
+            ),
+            CriterionRow(
+                id=criterion_id(name),
+                assignment_id=submitted.id,
+                position=1,
+                title="Смысл",
+                description="",
+                max_score=5,
+            ),
+            submission,
+        ]
+    )
     await db.commit()
     ids = {
         "course_id": course.id,
@@ -81,6 +119,8 @@ async def make_class(db: AsyncSession, make_user: MakeUser, name: str) -> Class:
         "thread_id": thread.id,
         "question_id": question.id,
         "handoff_id": handoff.id,
+        "assignment_id": assignment.id,
+        "submission_id": submission.id,
     }
     return Class(course, lesson, material, teacher.email, student.email, student.id, ids)
 
