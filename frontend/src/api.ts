@@ -126,6 +126,22 @@ export interface Handoff {
   teacher_answer: string | null;
 }
 
+export interface CourseAnalytics {
+  course_title: string;
+  days: number;
+  students: number;
+  questions: {
+    total: number;
+    students: number;
+    by_curator: number;
+    handed_over: Partial<Record<Handoff["reason"], number>>;
+    unanswered: number;
+    waiting: number;
+    teacher_median_minutes: number | null;
+  };
+  lessons: { id: string; position: number; title: string; completed: number; cited: number }[];
+}
+
 interface ErrorBody {
   error?: { code?: string; message?: string; fields?: { field: string; message: string }[] };
 }
@@ -214,6 +230,9 @@ export const api = {
     request<void>("PUT", `/courses/${id}/${group}/${userId}`),
   removePerson: (id: string, group: Members, userId: string) =>
     request<void>("DELETE", `/courses/${id}/${group}/${userId}`),
+
+  analytics: (id: string, days: number) =>
+    request<CourseAnalytics>("GET", `/courses/${id}/analytics?days=${days}`),
 
   createLesson: (courseId: string, title: string) =>
     request<Lesson>("POST", `/courses/${courseId}/lessons`, { title }),

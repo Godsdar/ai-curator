@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 
 import app.models  # noqa: F401  see the comment there
 from app import health
+from app.analytics.router import router as analytics_router
 from app.auth.router import router as auth_router
 from app.chat.router import router as chat_router
 from app.core.config import Settings, get_settings
@@ -30,6 +31,7 @@ ROUTERS = (
     courses_router,
     materials_router,
     chat_router,
+    analytics_router,
 )
 
 

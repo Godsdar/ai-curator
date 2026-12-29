@@ -62,6 +62,7 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/handoffs"): STAFF,
     ("POST", "/api/handoffs/{handoff_id}/answer"): STAFF,
     ("POST", "/api/handoffs/{handoff_id}/close"): STAFF,
+    ("GET", "/api/courses/{course_id}/analytics"): STAFF,
 }
 
 
@@ -137,6 +138,7 @@ OWN_ONLY: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/messages/{question_id}/handoff"): {},
     ("POST", "/api/handoffs/{handoff_id}/answer"): {"json": {"text": "Чужой ответ"}},
     ("POST", "/api/handoffs/{handoff_id}/close"): {},
+    ("GET", "/api/courses/{course_id}/analytics"): {},
 }
 
 
