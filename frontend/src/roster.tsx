@@ -40,7 +40,9 @@ export function Roster({ courseId, onAdded }: { courseId: string; onAdded: () =>
     if (students.length > MAX) return setProblem(`За один раз можно добавить до ${MAX} человек, а в списке ${students.length}`);
     setProblem("");
     void run(async () => {
-      setAdded(await api.addStudents(courseId, students));
+      const result = await api.addStudents(courseId, students);
+      // Nobody has seen the passwords of the previous list yet, perhaps.
+      setAdded((before) => ({ ...result, created: [...(before?.created ?? []), ...result.created] }));
       form.current?.reset();
       onAdded();
     });

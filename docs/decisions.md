@@ -216,7 +216,7 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Options.** `multipart/form-data`; a direct upload to S3-like storage.
 - **Why.** With a form, FastAPI reads the whole file before the handler starts, so an outsider could make the server store 20 MB before being refused. It also needs one more library. The type is decided by content, because the name and `Content-Type` come from the user.
 - **Downsides.** A plain HTML form cannot send such a request, only a script. One file per request.
-- **Behind Nginx.** Nginx still receives the whole file before the API sees the request. That is on purpose: a slow client occupies Nginx, not the application.
+- **Behind Nginx.** Nginx still receives the whole file before the API sees the request. That is on purpose: a slow client occupies Nginx, not the application. So that strangers cannot fill the disk this way, Nginx receives at most 5 files at once from one address and 20 in total.
 
 ## D27. Files are read in a separate process
 
@@ -278,7 +278,8 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Options.** A model that recognises names; deleting the data; trusting the prompt.
 - **Why.** The list of the school's users is known exactly, and a dictionary is predictable and testable. A model for recognising names is another gigabyte of memory and makes its own mistakes. After deletion a sentence such as "explain it to …" loses its meaning.
 - **Why a new library.** Russian names change their endings: "Мороз, Мороза, Морозу". Without a dictionary only one form would be found.
-- **Downsides.** The name of a person who is not a user of the school is not recognised. A surname that is also an ordinary word, such as "мороз", is hidden only when it is written with a capital letter. Checked by intercepting the HTTP request in a test.
+- **Downsides.** The name of a person who is not a user of the school is not recognised. A surname that is also an ordinary word, such as "мороз", or has two letters, such as "Ли", is hidden only when it is written with a capital letter. Surnames of one letter and names written in another alphabet ("Ivan" for "Иван") are not hidden. Checked by intercepting the HTTP request in a test.
+- **What the review found.** Any word after a bracket was taken for a placeholder of ours, "й" stored as two characters was not recognised, and phones with dots or with unusual groups went through. Each case is a test now.
 
 ## D35. An external model that refuses is not replaced by another one
 
@@ -418,6 +419,7 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 - **Options.** One set of settings for all processes; an encrypted secret in the database that an administrator can edit.
 - **Why.** The API is the process that talks to strangers, and it needs neither secret. An editable secret would need a key, which is again a secret in the environment.
 - **What leaked at first.** `httpx` writes the full address of every request to the log at the `INFO` level, and both secrets are parts of an address. Its logger is now raised to `WARNING`, our errors carry a code and not the address, and tests search the log for both secrets.
+- **The same for the models.** The key of Claude is only in `api` and `worker`, the two processes that ask a model.
 - **Downsides.** Connecting a CRM means editing `.env` and restarting. Compose cannot demand the name of the bot only when there is a token, so a forgotten name hides the feature and is reported in the log of `bot`.
 
 ## D51. Bitrix24: REST 3.0, with one method from the previous version
@@ -439,7 +441,9 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 - **Why.** Such an answer would tell a stranger who is interested in which course. Someone who comes back in half a year is a new deal, not a double click.
 - **The same key with another person or course** gets 409. Saying "accepted" there would lose an application.
 - **Personal data.** The queue carries only the number of the application. The log has no names, emails or phones, and neither do the error texts of the CRM, which may repeat them.
-- **Downsides.** A person who corrects a typo in the phone and sends the form again changes nothing: the first phone stays. 30 applications per hour from one address may be too few for an open day at a school. Old applications are not deleted, and the text of the consent has not been seen by a lawyer.
+- **Another phone in a repeat.** It is saved next to the first one, and the administrator sees both. It may be a corrected typo, or the first form came from a stranger who knows the email. A program cannot tell which, and to drop it silently would lose a student.
+- **Limits.** 30 applications an hour from one address and 300 from all together, because each one becomes a deal and a contact in the CRM.
+- **Downsides.** The second phone does not go to the CRM, it is only on the page «Заявки». 30 applications per hour from one address may be too few for an open day at a school, and whoever has many addresses can use up the common limit for an hour. Old applications are not deleted, and the text of the consent has not been seen by a lawyer.
 
 ## D53. A lock during the call, and still no table of processed events
 
@@ -455,6 +459,7 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 - **Options.** A webhook; signing in through Telegram.
 - **Why.** A webhook needs a public HTTPS address, and polling works on any computer. `getUpdates` keeps a message until a higher `offset` confirms it, so the bot confirms only what it has handled: a stopped database does not lose `/start`.
 - **A chat of another account** is refused with advice to send `/stop`. Silently moving it would let a borrowed phone take over the notifications.
+- **A new password or a block disconnects the chat**, like all sign-ins. Whoever knew the old password could have connected a chat of their own.
 - **Groups are ignored.** Everyone in a group would read what a teacher answers to one student.
 - **Downsides.** Only one `bot` process may run. A person who forwards the address within 15 minutes gives the notifications away; the first message of the bot tells how to disconnect.
 
@@ -465,6 +470,7 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 - **429.** The row returns to the scheduler for the time in `retry_after`, and the client sends nothing to anyone until then.
 - **403.** The person has blocked the bot: the link is removed and the message is skipped.
 - **Nobody to send to.** Without a linked chat the row is marked as skipped. Kept rows would arrive all at once on the day of connecting. A reminder that is late for its deadline is skipped too.
+- **Telegram is unreachable.** The attempts of the queue take five minutes, an outage may take hours. After them the row waits half an hour and tries again, for one day. Before the review it was lost after the first five minutes.
 - **Downsides.** Up to a minute of delay. A message waiting between attempts of the queue does not overtake or wait for others, so the order is not guaranteed. All three kinds are on or off together.
 
 ## D56. What the imitations cannot prove
@@ -476,7 +482,7 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 
 ## D66. Reminders are made on the day, not in advance
 
-- **Decision.** Once a minute the scheduler looks for deadlines within the next 24 hours and writes a reminder for each student who has submitted nothing. The key holds the assignment, the student and the time of the deadline.
+- **Decision.** Once a minute the scheduler looks for deadlines within the next 24 hours and writes a reminder for each student who has submitted nothing and has connected Telegram. Whoever connects it on the last day still gets one. The key holds the assignment, the student and the time of the deadline.
 - **Options.** Create the reminders for the whole course when the assignment is published, with a time to send them; a separate timer for every deadline.
 - **Why.** In advance nobody knows who will have submitted, whether the deadline moves or the student leaves the course. All of that would have to be undone. A moved deadline gives a new key and so a new reminder.
 - **Downsides.** An assignment published less than a day before its deadline reminds almost at once. The query runs every minute, also when there is nothing to do.
@@ -515,7 +521,7 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 
 ## D61. A server is the same Compose file plus one more
 
-- **Decision.** `compose.prod.yaml` holds only what differs: HTTPS, no root where possible, read-only file systems, no capabilities, limits of memory and processes, rotation of logs, daily copies. `.env` names both files, so all commands stay the same. Images are built on the server. `make deploy` starts with `scripts/check-prod.py`, which refuses unsafe settings.
+- **Decision.** `compose.prod.yaml` holds only what differs: HTTPS, no root where possible, read-only file systems, no capabilities, limits of memory and processes, rotation of logs, daily copies. `.env` names both files, so all commands stay the same. Images are built on the server. `make deploy` starts with `scripts/check-prod.py`, which refuses unsafe settings, also those that come from the shell and not from the file. Then the new image reads its settings once by itself, while the old version still works.
 - **Options.** A separate full file; Kubernetes; images from a registry.
 - **Why.** Two full files drift apart. A registry means publishing the images or paying for a private one. The checks are a script and not a list in a document, because a list is not read on the third update.
 - **Only IPv4.** For visitors with IPv6 Docker shows its own address instead of theirs. They would share one limit of wrong passwords, and one attacker would lock out everybody. So the domain must not have an `AAAA` record.
@@ -556,7 +562,7 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 - **Decision.** One request takes up to 200 addresses with names, creates the missing accounts and enrolls everybody. It is all or nothing, and it is safe to repeat: an existing account keeps its password and name. New passwords are random, 14 characters, returned once and not stored.
 - **Options.** Letters with a link to set a password are better, but need a mail server and its settings. Until then the administrator hands the passwords over, as before.
 - **Details.** The rows are inserted in the order of addresses, otherwise two lists sent at once could block each other. In the downloaded table a name that looks like a formula gets an apostrophe in front.
-- **Downsides.** Passwords pass through the administrator's hands and stay in the downloaded file. Nothing makes a student change the first password.
+- **Downsides.** If the connection breaks after the accounts are made and before the answer arrives, the passwords are lost. Sending the list again is safe but does not bring them back, the administrator sets new ones. Passwords pass through the administrator's hands and stay in the downloaded file. Nothing makes a student change the first password.
 
 ## D67. Fragments go to the vector model four at a time
 
@@ -565,3 +571,11 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 - **Measured on a Mac with a graphics processor.** 64 fragments take 2.2 seconds in batches of 32, 16, 8 and 4 alike. The longest wait falls from 1.1 to 0.14 seconds.
 - **Options.** A second Ollama for files needs 1.3 GB more; files only at night would leave a teacher without an answer until the morning.
 - **Downsides.** Eight times more requests. A graphics card with more memory may prefer large batches, nobody has tried it here.
+
+## D68. A form sends only what the person has changed
+
+- **Problem.** The review found it: a teacher had an assignment open as a draft, a colleague published it and set a deadline. The first one corrected a typo and saved, and the assignment was hidden again and lost its deadline. The page said "saved".
+- **Decision.** The page compares the fields with the last answer of the server and sends only the differences. Publishing is sent only by its own button. The API already treated missing fields as "do not change".
+- **Options.** A version number in every row, and a refusal when it is old.
+- **Why.** A refusal would make the teacher copy the text, reload and paste it, although the two changes do not touch each other. Two or three teachers rarely edit the same sentence.
+- **Downsides.** For one and the same field the last one wins, silently.

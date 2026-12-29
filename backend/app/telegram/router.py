@@ -41,7 +41,8 @@ async def create_link(user: StudentUser, db: Db, request: Request) -> TelegramAd
 
 @router.delete("", status_code=204)
 async def disconnect(user: StudentUser, db: Db) -> None:
-    await links.disconnect_user(db, user)
+    await links.disconnect_user(db, user.id)
+    await db.commit()
 
 
 def _bot(request: Request) -> str | None:

@@ -93,6 +93,25 @@ async def test_repeats_give_one_application_and_the_same_answer(
     assert len(await events(db)) == 1
 
 
+async def test_another_phone_in_a_repeat_is_not_lost(
+    make_client: MakeClient,
+    client: httpx.AsyncClient,
+    course: Course,
+    db: AsyncSession,
+    make_user: MakeUser,
+    login: Login,
+) -> None:
+    """A stranger may have sent the first form, with the email of this person."""
+    await client.post("/api/applications", json=form(course, phone="+79000000000"))
+    reply = await client.post("/api/applications", json=form(course))
+    assert (reply.status_code, reply.content) == (204, b"")
+    assert len(await events(db)) == 1
+    await make_user(Role.ADMIN)
+    admin = await login("admin@demo.example")
+    [item] = (await admin.get("/api/admin/applications")).json()["items"]
+    assert (item["phone"], item["other_phone"]) == ("+79000000000", "+79001234567")
+
+
 async def test_another_course_or_person_is_another_application(
     client: httpx.AsyncClient, course: Course, db: AsyncSession
 ) -> None:
@@ -190,6 +209,21 @@ async def test_one_address_cannot_flood_the_school(
     assert codes == [204, 204, 204, 429, 429]
     other = make_client(ip="203.0.113.78")
     assert (await other.post("/api/applications", json=form(course))).status_code == 204
+
+
+async def test_many_addresses_cannot_flood_the_crm(
+    make_client: MakeClient, app: FastAPI, course: Course, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(app.state.settings, "applications_per_hour", 1)
+    codes = [
+        (
+            await make_client(ip=f"203.0.113.{n}").post(
+                "/api/applications", json=form(course, email=f"p{n}@demo.example")
+            )
+        ).status_code
+        for n in range(12)
+    ]
+    assert codes == [204] * 10 + [429] * 2
 
 
 async def test_after_a_month_the_same_person_may_apply_again(

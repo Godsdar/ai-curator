@@ -54,6 +54,7 @@ class ApplicationOut(BaseModel):
     full_name: str
     email: str
     phone: str
+    other_phone: str | None
     created_at: datetime
     crm_status: CrmStatus
     crm_deal_id: str | None

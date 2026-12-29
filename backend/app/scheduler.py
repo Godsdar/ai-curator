@@ -83,25 +83,56 @@ async def publish_pending(
 
 
 async def housekeeping(sessions: Sessions, *, crm_connected: bool = False) -> None:
+    """A step that fails does not hold up the others: reminders do not wait for files."""
+    steps = (
+        _repeat_files(sessions),
+        _repeat_drafts(sessions),
+        _close_answers(sessions),
+        _repeat_applications(sessions, crm_connected=crm_connected),
+        # Before the next one, so that a reminder goes out in the same minute.
+        remind_of_deadlines(sessions),
+        queue_due(sessions, queued=QUEUED_TOO_LONG),
+        _forget_published(sessions),
+    )
+    errors = []
+    for step in steps:
+        try:
+            await step
+        except Exception as exc:
+            errors.append(exc)
+    if errors:
+        raise errors[0]
+
+
+async def _repeat_files(sessions: Sessions) -> None:
     failed, requeued = await recover_stuck(
         sessions, processing=PROCESSING_TOO_LONG, queued=QUEUED_TOO_LONG
     )
     if failed or requeued:
         logger.warning("stuck tasks found", extra={"failed": failed, "requeued": requeued})
+
+
+async def _repeat_drafts(sessions: Sessions) -> None:
     failed, requeued = await recover_stuck_drafts(
         sessions, drafting=PROCESSING_TOO_LONG, waiting=QUEUED_TOO_LONG
     )
     if failed or requeued:
         logger.warning("stuck reviews found", extra={"failed": failed, "requeued": requeued})
+
+
+async def _close_answers(sessions: Sessions) -> None:
     if interrupted := await recover_streaming(sessions):
         logger.warning("answers cut off", extra={"interrupted": interrupted})
+
+
+async def _repeat_applications(sessions: Sessions, *, crm_connected: bool) -> None:
     if forgotten := await send_forgotten(
         sessions, waiting=QUEUED_TOO_LONG, crm_connected=crm_connected
     ):
         logger.info("applications are sent again", extra={"applications": forgotten})
-    # Before the next line, so that a reminder goes out in the same minute.
-    await remind_of_deadlines(sessions)
-    await queue_due(sessions, queued=QUEUED_TOO_LONG)
+
+
+async def _forget_published(sessions: Sessions) -> None:
     async with sessions() as db:
         await db.execute(
             delete(OutboxEvent).where(OutboxEvent.published_at < func.now() - KEEP_PUBLISHED)

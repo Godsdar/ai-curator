@@ -295,7 +295,7 @@ async def answer_handoff(db: AsyncSession, user: User, handoff_id: uuid.UUID, te
             "course": course.title,
             "question": question.content,
             "answer": text,
-            "path": f"/courses/{course.id}",
+            "path": f"/courses/{course.id}/chat?thread={question.thread_id}",
         },
     )
     _close(handoff, user, HandoffStatus.ANSWERED)

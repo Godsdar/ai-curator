@@ -8,6 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cli import DEMO_USERS, seed_demo
+from app.telegram.links import create_token
+from app.telegram.models import TelegramLink, TelegramLinkToken
 from app.users.models import Role, User
 from tests.conftest import PASSWORD, Login, MakeUser
 
@@ -75,6 +77,27 @@ async def test_block_and_password_change_end_sessions(login: Login, make_user: M
     # Unblocking does not bring the old sign-in back to life.
     assert (await admin.patch(url, json={"is_active": True})).status_code == 200
     assert (await victim.get("/api/auth/me")).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("change", "stays"),
+    [({"password": "другой-пароль-777"}, 0), ({"is_active": False}, 0), ({"full_name": "Имя"}, 1)],
+)
+async def test_telegram_of_a_stranger_does_not_survive_a_new_password(
+    db: AsyncSession, login: Login, make_user: MakeUser, change: dict[str, object], stays: int
+) -> None:
+    """Whoever knew the password could have connected a chat and read the teacher's answers."""
+    await make_user(Role.ADMIN)
+    student, other = await make_user(Role.STUDENT), await make_user(Role.STUDENT, "o@demo.example")
+    db.add_all(TelegramLink(user_id=u.id, chat_id=n) for n, u in enumerate((student, other)))
+    await db.commit()
+    await create_token(db, student)
+    admin = await login("admin@demo.example")
+    assert (await admin.patch(f"/api/admin/users/{student.id}", json=change)).status_code == 200
+    for table in (TelegramLink, TelegramLinkToken):
+        mine = select(func.count()).where(table.user_id == student.id)
+        assert await db.scalar(mine) == stays
+    assert await db.scalar(select(TelegramLink.user_id)) is not None
 
 
 async def test_blocked_user_cannot_sign_in(

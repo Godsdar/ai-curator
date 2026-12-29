@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, type Course, type CourseDetails, type Members, type Person } from "../api.ts";
 import { useAction, useAuth } from "../auth.tsx";
+import { changed } from "../changes.ts";
 import { useLoad } from "../load.ts";
 import { Roster } from "../roster.tsx";
 import { Alert, Field, Loaded, PageTitle, PublishForm, TextArea, TitleForm } from "../ui.tsx";
@@ -70,8 +71,9 @@ function Settings({ course, onSaved }: { course: Course; onSaved: (course: Cours
   const save = (values: Record<string, string>, togglesPublished: boolean) =>
     run(async () => {
       setDone("");
-      const is_published = course.is_published !== togglesPublished;
-      onSaved(await api.updateCourse(course.id, { ...values, is_published }));
+      const is_published = !course.is_published;
+      const text = changed(values, { title: course.title, description: course.description });
+      onSaved(await api.updateCourse(course.id, { ...text, ...(togglesPublished && { is_published }) }));
       if (!togglesPublished) setDone("Изменения сохранены");
       else setDone(is_published ? "Курс сохранён и опубликован" : "Курс сохранён и скрыт от учеников");
     });

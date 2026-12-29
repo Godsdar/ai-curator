@@ -102,7 +102,7 @@ function describe({ crm_status, crm_deal_id, crm_error }: Application): string {
 
 function Row({ application, onChanged }: { application: Application; onChanged: () => void }) {
   const { busy, error, run } = useAction();
-  const { full_name, email, phone, course_title, created_at, crm_status } = application;
+  const { full_name, email, phone, other_phone, course_title, created_at, crm_status } = application;
   const retry = () =>
     run(async () => {
       try {
@@ -119,6 +119,7 @@ function Row({ application, onChanged }: { application: Application; onChanged: 
         <p>{full_name}</p>
         <p className="note"><a href={`tel:${phone}`}>{phone}</a></p>
         <p className="note"><a href={`mailto:${email}`}>{email}</a></p>
+        {other_phone && <p className="note">В повторной заявке: <a href={`tel:${other_phone}`}>{other_phone}</a></p>}
       </div>
       <div>
         <p>{course_title}</p>

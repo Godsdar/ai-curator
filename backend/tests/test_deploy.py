@@ -9,10 +9,12 @@ from pathlib import Path
 
 import pytest
 from prometheus_client import REGISTRY
+from pydantic import SecretStr
 
 import app.main
 import app.scheduler
 import app.worker  # noqa: F401  their metrics are in the registry now
+from app.core.config import IntegrationSettings, Settings
 
 ROOT = Path(__file__).parents[2]
 
@@ -79,6 +81,10 @@ def test_new_settings_of_a_server_are_accepted(server: Server) -> None:
         ("MIN_SIMILARITY", None),
         ("BITRIX_WEBHOOK_URL", "http://fake-bitrix:8000/rest/1/imitation/"),
         ("BITRIX_WEBHOOK_URL", "https://school.bitrix24.kz/"),
+        ("BITRIX_WEBHOOK_URL", "https://school.bitrix24.kz/rest/1/code/profile.json"),
+        ("TELEGRAM_BOT_NAME", "@school_bot"),
+        ("MIN_SIMILARITY", "0.1"),
+        ("QUESTIONS_PER_HOUR", "1000"),
         ("TELEGRAM_BOT_TOKEN", "1:token"),
         ("TELEGRAM_API_URL", "http://fake-telegram:8000"),
     ],
@@ -89,6 +95,36 @@ def test_unsafe_setting_stops_the_deployment(server: Server, name: str, value: s
     assert code == 1
     assert name in output
     assert not value or not name.endswith(("PASSWORD", "TOKEN")) or value not in output
+
+
+def test_value_from_the_shell_does_not_slip_past(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Compose prefers the shell to the file, so checking the file alone would prove nothing."""
+    monkeypatch.setenv("APP_COOKIE_SECURE", "false")
+    code, output = server.run("check-prod.py")
+    assert code == 1
+    assert "unset APP_COOKIE_SECURE" in output
+
+
+@pytest.mark.parametrize("line", ["export APP_ENV=dev", "  APP_ENV=dev"])
+def test_line_that_only_compose_understands_is_refused(server: Server, line: str) -> None:
+    server.env.write_text(f"{server.env.read_text()}{line}\n")
+    code, output = server.run("check-prod.py")
+    assert code == 1
+    assert "is not NAME=value" in output
+
+
+def test_deployment_and_application_agree_on_formats(server: Server) -> None:
+    """What the check lets through must not stop the application, and the other way round."""
+    webhook, bot = "https://school.bitrix24.kz/rest/1/code/", "school_bot"
+    server.set("BITRIX_WEBHOOK_URL", webhook)
+    server.set("TELEGRAM_BOT_NAME", bot)
+    code, output = server.run("check-prod.py")
+    assert code == 0, output
+    assert IntegrationSettings(bitrix_webhook_url=SecretStr(webhook)).bitrix_webhook_url
+    pattern = Settings.model_fields["telegram_bot_name"].metadata[0].pattern
+    assert re.fullmatch(pattern, bot)
 
 
 @pytest.mark.parametrize("domain", ["localhost", "10.0.0.5", "school.example", "a.test"])

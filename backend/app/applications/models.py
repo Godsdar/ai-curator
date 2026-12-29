@@ -50,6 +50,8 @@ class CourseApplication(Base):
     full_name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str] = mapped_column(String(254))
     phone: Mapped[str] = mapped_column(String(20))
+    # From a repeated form: a corrected typo, or a stranger who knows the email. A person decides.
+    other_phone: Mapped[str | None] = mapped_column(String(20))
     # Made by the page. The same key means the same form, sent once more.
     idempotency_key: Mapped[uuid.UUID] = mapped_column(unique=True)
     crm_status: Mapped[CrmStatus] = mapped_column(

@@ -4,6 +4,7 @@ Run after "make up" and "make demo": python3 scripts/smoke.py
 Standard library only, so it does not depend on the backend environment.
 """
 
+import http.client
 import json
 import re
 import secrets
@@ -13,7 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = ROOT / ".env"
@@ -131,6 +132,25 @@ check("file above the limit", (status, reply["error"]["message"]), (413, "Фай
 for item in (material, broken):
     removed = call("DELETE", f"/api/materials/{item['id']}", Cookie=cookies["teacher"])[0]
     check(f"{item['original_name']} is deleted", removed, 204)
+
+
+
+def slow_upload():
+    """Sends the beginning of a file and waits, without signing in."""
+    site = urlsplit(SITE)
+    kind = http.client.HTTPSConnection if site.scheme == "https" else http.client.HTTPConnection
+    connection = kind(site.netloc, timeout=3)
+    connection.putrequest("POST", f"/api/lessons/{lessons[0]}/materials")
+    connection.putheader("Content-Length", "1000000")
+    connection.endheaders(b"beginning")
+    return connection
+
+
+# Nginx receives a file before the API sees who sends it, so it has to limit them by itself.
+connections = [slow_upload() for _ in range(6)]
+check("sixth upload at once", connections[-1].getresponse().status, 429)
+for connection in connections:
+    connection.close()
 
 # The curator. In CI the model is an imitation, but the way of the answer is the real one.
 def ask(text):

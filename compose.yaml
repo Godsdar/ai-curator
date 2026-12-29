@@ -10,8 +10,6 @@ x-backend-env: &backend-env
   APP_ALLOWED_ORIGINS: '["${PUBLIC_ORIGIN:?is not set, run "make env"}"]'
   APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-true}
   APP_STORAGE_DIR: /data/materials
-  # Without the key only the local model can be chosen.
-  APP_ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   APP_OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
   APP_OLLAMA_MODELS: '["${OLLAMA_MODEL:-gemma4:12b-it-qat}"]'
   APP_DAILY_COST_LIMIT_USD: ${DAILY_COST_LIMIT_USD:-5}
@@ -20,6 +18,10 @@ x-backend-env: &backend-env
   # Only the facts for the interface. The secrets themselves are below. Decision D50.
   APP_CRM_CONNECTED: ${BITRIX_WEBHOOK_URL:+true}
   APP_TELEGRAM_BOT_NAME: ${TELEGRAM_BOT_TOKEN:+${TELEGRAM_BOT_NAME:-}}
+
+# Only for the two processes that ask the models. Without the key only the local one can be chosen.
+x-llm-env: &llm-env
+  APP_ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
 
 # Ollama runs on the computer itself, where it can use the graphics card. Decision D15.
 # Docker Desktop knows this name, Linux needs the line.
@@ -90,7 +92,8 @@ services:
   api:
     image: ai-curator-backend
     pull_policy: never
-    environment: *backend-env
+    environment:
+      <<: [*backend-env, *llm-env]
     extra_hosts: *hosts
     volumes:
       - materials:/data/materials
@@ -111,7 +114,7 @@ services:
     pull_policy: never
     command: ["python", "-m", "app.worker"]
     environment:
-      <<: [*backend-env, *queue-env, *telegram-env]
+      <<: [*backend-env, *llm-env, *queue-env, *telegram-env]
       APP_BITRIX_WEBHOOK_URL: ${BITRIX_WEBHOOK_URL:-}
     extra_hosts: *hosts
     volumes:

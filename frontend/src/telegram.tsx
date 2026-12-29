@@ -12,16 +12,28 @@ export function Telegram() {
   const state = useLoad(api.telegram);
   const { busy, error, run } = useAction();
   const [link, setLink] = useState<{ url: string; until: number } | null>(null);
-  const { data, reload } = state;
+  const { data, setData } = state;
   const connected = data?.connected ?? false;
 
   useEffect(() => {
     if (!link) return;
-    if (connected) return setLink(null);
+    let timer: Timer;
+    let isOpen = true;
     // The person is in another application now. The page notices by itself that the bot has answered.
-    const timer = setInterval(() => (Date.now() < link.until ? reload() : setLink(null)), POLL_MS);
-    return () => clearInterval(timer);
-  }, [link, connected, reload]);
+    // The next question waits for the previous answer, otherwise a slow network would never bring one.
+    const ask = async () => {
+      const now = await api.telegram().catch(() => null);
+      if (!isOpen) return;
+      if (now?.connected) setData(now);
+      if (now?.connected || Date.now() > link.until) setLink(null);
+      else timer = setTimeout(ask, POLL_MS);
+    };
+    timer = setTimeout(ask, POLL_MS);
+    return () => {
+      isOpen = false;
+      clearTimeout(timer);
+    };
+  }, [link, setData]);
 
   if (!data?.available) return null;
   const connect = () =>
@@ -32,7 +44,7 @@ export function Telegram() {
   const disconnect = () =>
     run(async () => {
       await api.disconnectTelegram();
-      state.setData({ available: true, connected: false });
+      setData({ available: true, connected: false });
     });
 
   return (

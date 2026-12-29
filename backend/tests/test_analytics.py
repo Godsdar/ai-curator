@@ -164,6 +164,12 @@ async def test_every_question_is_counted_once(
     longer = (await get(client, mine, days=60))["questions"]
     assert longer["total"] == 7  # type: ignore[index]
 
+    # "One of zero students" would look like a mistake: only those still in the course count.
+    await db.execute(delete(enrollments).where(enrollments.c.user_id == mine.student_id))
+    await db.commit()
+    result = await get(client, mine)
+    assert (result["students"], result["questions"]) == (0, expected | {"students": 0})
+
     # Nothing of this is in the other course.
     empty = await get(await login(other.teacher), other)
     assert empty["questions"] == {
@@ -233,10 +239,10 @@ async def test_homework_shows_how_far_the_teacher_moved_from_the_draft(
         "scores_kept": 1,
         # Two points of five in one of the two.
         "mean_correction_percent": 20,
-        "median_hours": 3,
+        "median_minutes": 180,
     }
     empty = (await get(await login(other.teacher), other))["homework"]
     assert empty == dict.fromkeys(HomeworkStats.model_fields, 0) | {
         "mean_correction_percent": None,
-        "median_hours": None,
+        "median_minutes": None,
     }

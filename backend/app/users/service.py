@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.passwords import hash_password
 from app.auth.sessions import revoke_all_sessions
 from app.core.errors import AppError, not_found
+from app.telegram.links import disconnect_user
 from app.users.models import Role, User
 from app.users.schemas import UserCreate, UserUpdate
 
@@ -96,5 +97,7 @@ async def update_user(
     # Old sign-ins must not survive a password change or a block.
     if new_hash is not None or changes.get("is_active") is False:
         await revoke_all_sessions(db, user.id)
+        # Whoever knew the old password may have connected a chat of their own.
+        await disconnect_user(db, user.id)
     await db.flush()
     return user

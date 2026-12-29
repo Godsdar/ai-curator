@@ -24,8 +24,8 @@ async def list_open_courses(db: AsyncSession) -> list[Course]:
 
 
 async def apply(db: AsyncSession, data: ApplicationIn) -> None:
-    """A repeat changes nothing and looks the same: a stranger must not learn from the answer
-    whether this email has applied before. Decision D52."""
+    """A repeat makes no new deal and looks the same: a stranger must not learn from the answer
+    whether this email has applied before. Another phone is kept for the administrator. D52."""
     if await db.scalar(open_courses().where(Course.id == data.course_id)) is None:
         message = "На этот курс сейчас не записывают. Выберите другой"
         raise AppError(404, "course_closed", message, field="course_id")
@@ -57,6 +57,14 @@ async def apply(db: AsyncSession, data: ApplicationIn) -> None:
     ):
         # The key belongs to another form. Saying "accepted" would lose this one.
         raise AppError(409, "key_reused", "Обновите страницу и отправьте заявку ещё раз")
+    else:
+        await db.execute(
+            update(CourseApplication)
+            .where(
+                same, CourseApplication.closed_at.is_(None), CourseApplication.phone != data.phone
+            )
+            .values(other_phone=data.phone)
+        )
     await db.commit()
 
 

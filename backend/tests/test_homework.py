@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import httpx2
@@ -58,6 +59,7 @@ from app.materials.storage import FileStorage
 from app.messaging.models import OutboxEvent
 from app.messaging.topics import ALL, REVIEW_HOMEWORK
 from app.notifications.models import Kind, Notification
+from app.telegram.models import TelegramLink
 from app.users.models import Role, User
 from mocks.claude import FakeClaude
 from mocks.ollama import FakeOllama
@@ -720,6 +722,9 @@ async def test_reminder_comes_a_day_before_the_deadline_and_once(
 ) -> None:
     sessions = homework.app.state.session_factory
     path = f"/api/assignments/{homework.assignment['id']}"
+    chat = TelegramLink(user_id=homework.mine.student_id, chat_id=1)
+    db.add(chat)
+    await db.commit()
 
     async def due(**after: int) -> None:
         moment = datetime.now(UTC) + timedelta(**after)
@@ -735,6 +740,12 @@ async def test_reminder_comes_a_day_before_the_deadline_and_once(
     assert [await remind_of_deadlines(sessions) for _ in range(2)] == [1, 0]
     # The teacher has moved the deadline, so the old message is wrong now.
     await due(hours=20)
+    # Without a chat there is nobody to remind. After connecting one there is, and not too late.
+    await db.delete(chat)
+    await db.commit()
+    assert await remind_of_deadlines(sessions) == 0
+    db.add(TelegramLink(user_id=homework.mine.student_id, chat_id=1))
+    await db.commit()
     assert [await remind_of_deadlines(sessions) for _ in range(2)] == [1, 0]
     messages = list(await db.scalars(select(Notification)))
     assert {m.user_id for m in messages} == {homework.mine.student_id}
@@ -748,6 +759,7 @@ async def test_nobody_is_reminded_in_vain(
     mine = homework.mine
     due_at = (datetime.now(UTC) + timedelta(hours=5)).isoformat()
     changes = {"due_at": due_at, "is_published": reason != "hidden"}
+    db.add(TelegramLink(user_id=mine.student_id, chat_id=1))
     await homework.teacher.patch(f"/api/assignments/{homework.assignment['id']}", json=changes)
     match reason:
         case "submitted":
@@ -898,7 +910,7 @@ async def test_temporary_failure_is_left_to_the_queue(
 
 
 async def test_scheduler_finds_stuck_works(
-    homework: Homework, app: FastAPI, db: AsyncSession
+    homework: Homework, app: FastAPI, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     work_id = await homework.work()
     sessions = app.state.session_factory
@@ -924,8 +936,10 @@ async def test_scheduler_finds_stuck_works(
     assert await db.scalar(of_queue) == 2
     assert await recover() == (0, 0)
     await make_old(WorkStatus.DRAFTING, 31)
-    # The way the scheduler calls it.
-    await scheduler.housekeeping(sessions)
+    # The way the scheduler calls it. A failure of one step does not stop the next ones.
+    monkeypatch.setattr(scheduler, "recover_stuck", AsyncMock(side_effect=OSError("disk")))
+    with pytest.raises(OSError, match="disk"):
+        await scheduler.housekeeping(sessions)
     assert await homework.status(work_id) == ("draft_failed", "interrupted")
     # The event was only waiting in a long queue: the draft still appears.
     await homework.draft(work_id)

@@ -1,7 +1,10 @@
 """Models: what leaves the school, what a call costs, what happens when a model fails."""
 
 import json
+import traceback
+import unicodedata
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from decimal import Decimal
 
 import httpx
@@ -56,6 +59,13 @@ async def ask(models: Models, db: AsyncSession, text: str) -> str:
         ("Звоните +7 (701) 123-45-67 вечером", "Звоните [ТЕЛЕФОН_1] вечером"),
         ("Звоните 87011234567.", "Звоните [ТЕЛЕФОН_1]."),
         ("Мой номер +44 20 7946 0958", "Мой номер [ТЕЛЕФОН_1]"),
+        # As people really write them, and as they look after copying from a page.
+        ("Мой номер 8 900 12 34 567", "Мой номер [ТЕЛЕФОН_1]"),
+        ("Мой номер 8.900.123.45.67", "Мой номер [ТЕЛЕФОН_1]"),
+        ("Мой номер +7 900 123\u201145\u201167", "Мой номер [ТЕЛЕФОН_1]"),
+        # A bracket of the student is not a bracket of ours.
+        ("[Айгерим]: a[Сапарова]", "[[ИМЯ_1]]: a[[ИМЯ_2]]"),
+        ("Вера Ли решила, а Ким нет", "[ИМЯ_1] [ИМЯ_2] решила, а [ИМЯ_3] нет"),
         ("Телеграм @aigerim_s и t.me/aigerim_s", "Телеграм [ЛОГИН_1] и t.me/[ЛОГИН_2]"),
         ("Я Айгерим Сапарова", "Я [ИМЯ_1] [ИМЯ_2]"),
         ("Спросите у Айгерим Сапаровой", "Спросите у [ИМЯ_1] [ИМЯ_2]"),
@@ -84,11 +94,21 @@ def test_personal_data_is_hidden(text: str, hidden: str | None) -> None:
         "Таблица занимает 1 234 567 890 байт, план от 2026-12-28, порт 5432",
         "SELECT * FROM users WHERE id = 12345678901;",
         "На улице мороз, а вера в успех есть",
+        "Знает ли он, что индекс нужен не всегда?",
         "Индекс (a, b) не помогает условию по b",
     ],
 )
 def test_ordinary_text_is_not_touched(text: str) -> None:
     assert Masker(NAMES).hide(text) == text
+
+
+def test_letters_stored_in_two_parts_are_the_same_letters() -> None:
+    """macOS writes "й" as "и" and a mark, and such text looks the same."""
+    name = "Андрей Зайцев"
+    split = unicodedata.normalize("NFD", name)
+    assert split != name
+    for ours, text in ((name, split), (split, name)):
+        assert Masker([ours]).hide(f"Это {text}") == "Это [ИМЯ_1] [ИМЯ_2]"
 
 
 def test_decorators_look_like_usernames_but_come_back() -> None:
@@ -189,6 +209,44 @@ async def test_unfinished_answer_is_not_trusted(
         await provider.json(Prompt("s", "u", "test"), {"type": "object"}, usage)
     # The tokens are paid for anyway.
     assert usage.output_tokens == 200
+
+
+async def test_phone_with_a_line_break_does_not_break_the_answer(
+    models: Models, claude: FakeClaude, db: AsyncSession
+) -> None:
+    claude.reply = lambda prompt: json.dumps({"quote": prompt}, ensure_ascii=False)
+    prompt = Prompt("s", "8 900\n123 45 67", "test")
+    answer = await (await models.provider(db, OPUS)).json(prompt, {"type": "object"}, Usage())
+    assert claude.requests[0]["messages"][0]["content"] == "[ТЕЛЕФОН_1]"
+    assert json.loads(answer) == {"quote": "8 900\n123 45 67"}
+
+
+async def test_answer_that_nobody_waited_for_is_not_free(
+    models: Models, claude: FakeClaude, db: AsyncSession
+) -> None:
+    """The provider bills it, so the daily limit has to know about it."""
+    claude.reply = lambda _: "Длинный ответ. " * 100
+    provider = await models.provider(db, OPUS)
+    prompt = Prompt("s", "u", "test")
+    async with (
+        models.call("test", provider, prompt) as call,
+        aclosing(provider.stream(prompt, call.usage)) as parts,
+    ):
+        await anext(parts)
+    row = (await db.scalars(select(LlmCall))).one()
+    assert row.input_tokens == 1000
+    assert row.output_tokens > 1000
+
+
+async def test_error_does_not_carry_the_words_of_the_provider(
+    models: Models, claude: FakeClaude, db: AsyncSession
+) -> None:
+    """The worker writes errors with their causes to the log."""
+    claude.error = 400
+    with pytest.raises(LLMRejected) as caught:
+        await ask(models, db, "Вопрос")
+    text = "".join(traceback.format_exception(caught.value))
+    assert "imitation of a failure" not in text
 
 
 async def test_schema_reaches_both_models(

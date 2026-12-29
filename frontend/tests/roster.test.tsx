@@ -61,3 +61,20 @@ test("new students are shown with passwords, wrong lines are not sent", async ()
   // The list of the course was loaded again, and the passwords did not disappear.
   expect(requests.filter((r) => r === "GET /api/courses/c1/people").length).toBe(2);
 });
+
+test("the passwords of the first list stay when the second one is added", async () => {
+  const user = userEvent.setup();
+  open((body) => {
+    const [student] = (body as { students: { email: string; full_name: string }[] }).students;
+    return [200, { created: [{ ...student, password: `password of ${student!.full_name}` }], enrolled: [], refused: [] }];
+  });
+  for (const name of ["Анна", "Борис"]) {
+    const list = await screen.findByLabelText("Добавить списком");
+    await user.clear(list);
+    await user.type(list, `${name} ${name === "Анна" ? "a" : "b"}@demo.example`);
+    await user.click(screen.getByRole("button", { name: "Добавить учеников" }));
+    await screen.findByText(`password of ${name}`);
+  }
+  expect(screen.getByText("password of Анна")).toBeTruthy();
+  expect(screen.getByText(/^Новых учеников: 2/)).toBeTruthy();
+});

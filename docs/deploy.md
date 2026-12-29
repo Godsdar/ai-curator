@@ -150,13 +150,13 @@ ssh -L 3001:127.0.0.1:3001 server    # then http://localhost:3001, user admin, G
 | `web` is unhealthy after the first start | `docker compose logs web`. Usually DNS has another address or port 80 is closed |
 | "Certificate" is red in Grafana, or fewer than 7 days are left | The same. Nginx repeats the attempts by itself |
 | Files stay "В очереди" | `docker compose ps`, `docker compose logs worker ollama` |
-| "Есть невыполненные задачи" | `docker compose logs worker`, the reason is there. After the cause is gone, the teacher presses "Повторить" at the file |
+| "Есть невыполненные задачи" | `docker compose logs worker`, the reason is there. After the cause is gone, the teacher presses "Повторить" at the file. The alert stays for 14 days or until you empty the queue that it names: `docker compose exec rabbitmq rabbitmqctl purge_queue materials.process.dead`. Nothing is lost by this, the state of every task is in the database |
 | The curator passes every question to the teacher | "Почему вопрос ушёл преподавателю" in Grafana |
 | The disk is full | `docker image ls`: old versions stay after updates |
 
 ## Not checked on a real server
 
-- A certificate from the real Let's Encrypt and its renewal. Checked with Pebble: the first certificate, the redirect, a renewal without a restart.
+- A certificate from the real Let's Encrypt and its renewal. Checked with Pebble: the first certificate, the redirect, a renewal without a restart, all eight browser scenarios over HTTPS.
 - Work on amd64: everything was run on arm64.
 - The download of `bge-m3` by the container. A small model was downloaded the same way, and `bge-m3` itself was run in the container from the files of this computer.
 - Memory and speed under load, the time of an update, a building on 2 processors and 4 GB.

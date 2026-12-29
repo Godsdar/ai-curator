@@ -33,7 +33,7 @@ class HomeworkStats(BaseModel):
     scores_kept: int
     # The mean distance between the two scores, in percent of the maximum.
     mean_correction_percent: int | None
-    median_hours: int | None
+    median_minutes: int | None
 
 
 class LessonStats(BaseModel):
