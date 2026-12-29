@@ -23,12 +23,15 @@ const FILE: Material = {
 const me = (user: object): Handler => () => [200, user];
 const files = (...items: Partial<Material>[]): Handler => () => [200, { items: items.map((m) => ({ ...FILE, ...m })) }];
 
+const noHomework = { "GET /api/lessons/l1/assignments": (() => [200, { items: [] }]) as Handler };
+
 function openLesson(materials: Handler, more: Record<string, Handler> = {}) {
   at("/lessons/l1");
   serve({
     "GET /api/auth/me": me(TEACHER),
     "GET /api/lessons/l1": () => [200, LESSON],
     "GET /api/lessons/l1/materials": materials,
+    ...noHomework,
     ...more,
   });
   render(<App />);
@@ -53,7 +56,7 @@ test("someone else's course looks like a missing page", async () => {
 test("HTML and dangerous links in a lesson stay harmless", async () => {
   at("/lessons/l1");
   const body_md = '<img src=x onerror="alert(1)">\n\n[нажми](javascript:alert(1))\n\n| a | b |\n|---|---|\n| 1 | 2 |';
-  serve({ "GET /api/auth/me": me(STUDENT), "GET /api/lessons/l1": () => [200, { ...LESSON, body_md }] });
+  serve({ "GET /api/auth/me": me(STUDENT), "GET /api/lessons/l1": () => [200, { ...LESSON, body_md }], ...noHomework });
   render(<App />);
   expect((await screen.findByText("нажми")).getAttribute("href")).toBe("");
   expect(document.querySelectorAll(".prose img").length).toBe(0);
@@ -68,6 +71,7 @@ test("a student marks a lesson as done", async () => {
     "GET /api/auth/me": me(STUDENT),
     "GET /api/lessons/l1": () => [200, LESSON],
     "PUT /api/lessons/l1/progress": (body) => (sent.push(body), [204]),
+    ...noHomework,
   });
   render(<App />);
   await userEvent.setup().click(await screen.findByRole("button", { name: "Отметить пройденным" }));

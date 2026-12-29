@@ -6,13 +6,15 @@ import { CoursePage } from "./pages/course.tsx";
 import { CoursesPage } from "./pages/courses.tsx";
 import { LessonPage } from "./pages/lesson.tsx";
 import { LoginPage } from "./pages/login.tsx";
+import { ReviewPage } from "./pages/review.tsx";
+import { ReviewsPage } from "./pages/reviews.tsx";
 import { UsersPage } from "./pages/users.tsx";
 import { ROLE_NAMES } from "./ui.tsx";
 
 // The first section is the start page.
 const SECTIONS: Record<Role, { path: string; name: string }[]> = {
   student: [{ path: "/courses", name: "Мои курсы" }],
-  teacher: [{ path: "/courses", name: "Мои курсы" }],
+  teacher: [{ path: "/courses", name: "Мои курсы" }, { path: "/reviews", name: "Проверки" }],
   admin: [{ path: "/users", name: "Пользователи" }, { path: "/courses", name: "Курсы" }],
 };
 
@@ -48,6 +50,8 @@ function Shell() {
           <Route path="/courses/:id" element={<ById page={CoursePage} />} />
           <Route path="/lessons/:id" element={<ById page={LessonPage} />} />
           {user.role === "admin" && <Route path="/users" element={<UsersPage />} />}
+          {user.role === "teacher" && <Route path="/reviews" element={<ReviewsPage />} />}
+          {user.role === "teacher" && <Route path="/reviews/:id" element={<ById page={ReviewPage} />} />}
           <Route path="*" element={<Navigate to={sections[0]!.path} replace />} />
         </Routes>
       </main>
