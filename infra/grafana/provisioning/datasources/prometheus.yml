@@ -1,0 +1,10 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    # The same as scrape_interval in prometheus.yml: Grafana chooses its windows by it.
+    jsonData: { timeInterval: 15s, httpMethod: POST, manageAlerts: true }

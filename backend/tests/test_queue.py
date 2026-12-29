@@ -24,7 +24,7 @@ from app.messaging.broker import Consumer, RetryPolicy, declare, publish
 from app.messaging.models import OutboxEvent
 from app.messaging.topics import ALL, PROCESS_MATERIAL
 from app.scheduler import publish_pending
-from tests.conftest import Login, MakeUser
+from tests.conftest import Login, MakeUser, metric
 from tests.school import make_class, upload
 
 FAST = RetryPolicy(attempts=3, min_delay_ms=100, max_delay_ms=200)
@@ -108,6 +108,11 @@ async def stand(
             await channel.queue_delete(f"{topic}.dead")
 
 
+def tasks(result: str, attempt: int) -> float:
+    labels = {"topic": PROCESS_MATERIAL, "result": result, "attempt": str(attempt)}
+    return metric("task_seconds_count", **labels)
+
+
 def failing(times: int) -> tuple[Callable[..., Any], list[float]]:
     """Processing with temporary errors, as if the disk or the database went away."""
     calls: list[float] = []
@@ -132,6 +137,8 @@ async def test_file_goes_through_the_queue(stand: Stand, db: AsyncSession) -> No
 async def test_temporary_error_is_retried(stand: Stand, monkeypatch: pytest.MonkeyPatch) -> None:
     process, calls = failing(times=2)
     monkeypatch.setattr(worker, "process_material", process)
+    results = [("retry", 1), ("retry", 2), ("done", 3)]
+    before = [tasks(*result) for result in results]
     async with stand.worker():
         await stand.publish_all()
         await stand.wait_for(("ready", None))
@@ -139,6 +146,7 @@ async def test_temporary_error_is_retried(stand: Stand, monkeypatch: pytest.Monk
     # The pause grows. A little less is allowed for the way of the message.
     assert calls[1] - calls[0] > 0.09
     assert calls[2] - calls[1] > 0.18
+    assert [tasks(*result) for result in results] == [count + 1 for count in before]
 
 
 async def test_file_waiting_for_a_retry_is_shown_as_queued(
@@ -166,11 +174,13 @@ async def test_exhausted_retries_end_in_the_dead_letter_queue(
 ) -> None:
     process, calls = failing(times=100)
     monkeypatch.setattr(worker, "process_material", process)
+    before = tasks("gave_up", FAST.attempts)
     async with stand.worker():
         await stand.publish_all()
         await stand.wait_for(("failed", "retries_exhausted"))
         await stand.wait_for_dead()
     assert len(calls) == FAST.attempts
+    assert tasks("gave_up", FAST.attempts) == before + 1
 
     # The teacher presses "retry" after the problem is gone.
     monkeypatch.undo()
@@ -181,6 +191,7 @@ async def test_exhausted_retries_end_in_the_dead_letter_queue(
 
 
 async def test_message_that_is_not_json_goes_aside_at_once(stand: Stand) -> None:
+    before = tasks("not_json", 1)
     async with stand.worker(), await stand.connect() as connection:
         channel = await connection.channel()
         await declare(channel, PROCESS_MATERIAL, FAST)
@@ -189,6 +200,7 @@ async def test_message_that_is_not_json_goes_aside_at_once(stand: Stand) -> None
         await stand.wait_for_dead()
         dead = await (await channel.get_queue(f"{PROCESS_MATERIAL}.dead")).get(no_ack=True)
         assert dead.headers["x-first-death-reason"] == "rejected"  # not "delivery_limit"
+    assert tasks("not_json", 1) == before + 1
 
 
 async def test_event_waits_while_the_broker_is_down(stand: Stand, db: AsyncSession) -> None:

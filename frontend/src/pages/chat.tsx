@@ -295,7 +295,7 @@ function QuestionForm({ busy, isFirst, onAsk }: QuestionFormProps) {
     <form ref={form} className="form form-wide" onSubmit={(event) => void submit(event)}>
       <TextArea label={isFirst ? "Ваш вопрос" : "Следующий вопрос"} name="question" rows={3} maxLength={MAX_QUESTION}
         value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown}
-        hint="Куратор отвечает только по материалам курса. Если ответа там нет, вопрос получит преподаватель." />
+        hint="Отвечает ИИ, только по материалам курса, и может ошибиться: сверяйтесь с источником. Если ответа нет, вопрос получит преподаватель." />
       <button className="button" aria-disabled={busy}>{busy ? "Куратор отвечает…" : "Спросить"}</button>
     </form>
   );

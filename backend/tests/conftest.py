@@ -6,12 +6,14 @@ The schema comes from the migrations.
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
+from typing import Protocol
 
 import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
+from prometheus_client import REGISTRY
 from pydantic import SecretStr
 from redis.asyncio import Redis
 from sqlalchemy import text
@@ -40,7 +42,15 @@ PASSWORD = "правильный-пароль-123"
 
 MakeUser = Callable[..., Awaitable[User]]
 MakeClient = Callable[..., httpx.AsyncClient]
-Login = Callable[[str], Awaitable[httpx.AsyncClient]]
+
+
+class Login(Protocol):
+    async def __call__(self, email: str, password: str = ...) -> httpx.AsyncClient: ...
+
+
+def metric(name: str, **labels: str) -> float:
+    """The counters live as long as the process, so tests compare the values before and after."""
+    return REGISTRY.get_sample_value(f"curator_{name}", labels) or 0
 
 
 def alembic_config(url: str) -> Config:
@@ -183,9 +193,9 @@ def make_user(db: AsyncSession) -> MakeUser:
 
 @pytest.fixture
 def login(make_client: MakeClient) -> Login:
-    async def do(email: str) -> httpx.AsyncClient:
+    async def do(email: str, password: str = PASSWORD) -> httpx.AsyncClient:
         client = make_client()
-        response = await client.post("/api/auth/login", json={"email": email, "password": PASSWORD})
+        response = await client.post("/api/auth/login", json={"email": email, "password": password})
         assert response.status_code == 200, response.text
         return client
 

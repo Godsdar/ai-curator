@@ -8,11 +8,13 @@ import hashlib
 import json
 import logging
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import aclosing
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from anyio import CancelScope
+from prometheus_client import Counter
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import update
@@ -34,6 +36,20 @@ REFUSALS = {
     Reason.NO_ANSWER: "В материалах курса нет ответа на этот вопрос.",
     Reason.NO_CITATION: "Не получилось подтвердить ответ материалами курса.",
 }
+ANSWERS = Counter(
+    "curator_answers", "Answers of the curator. Only a refusal has a reason", ["result", "reason"]
+)
+# With zeros from the start the first failure is visible too: Prometheus counts only changes.
+for _result, _reason in (
+    (MessageStatus.COMPLETE, ""),
+    (MessageStatus.FAILED, ""),
+    (MessageStatus.INTERRUPTED, ""),
+    *((MessageStatus.REFUSED, reason) for reason in REFUSALS),
+):
+    ANSWERS.labels(_result, _reason)
+CACHE = Counter("curator_cache_reads", "Reads from the cache", ["kind", "result"])
+for _kind in ("answer", "vector"):
+    CACHE.labels(_kind, "hit")
 HANDED_OVER = " Я передал вопрос преподавателю: его ответ появится здесь."
 
 
@@ -70,14 +86,19 @@ class Answering:
         self._models = models
         self._settings = settings
 
-    async def run(self, question: Question) -> AsyncIterator[Event]:
-        """Whatever happens, the answer does not stay "in progress" in the database."""
+    async def run(self, question: Question) -> AsyncGenerator[Event, None]:
+        """Whatever happens, the answer does not stay "in progress" in the database.
+
+        A stream inside a stream needs aclosing: without it a closed page leaves the inner one
+        to the garbage collector, and the model goes on writing until then.
+        """
         finished = False
         try:
             yield Event("meta", {"question_id": question.id, "answer_id": question.answer_id})
-            async for event in self._answer(question):
-                finished = finished or event.name in {"done", "refusal"}
-                yield event
+            async with aclosing(self._answer(question)) as events:
+                async for event in events:
+                    finished = finished or event.name in {"done", "refusal"}
+                    yield event
         except Exception as exc:
             if isinstance(exc, LLMError):
                 logger.warning("no answer", extra={"error": exc.code, "question_id": question.id})
@@ -92,7 +113,7 @@ class Answering:
                 with CancelScope(shield=True):
                     await self._give_up(question, MessageStatus.INTERRUPTED)
 
-    async def _answer(self, question: Question) -> AsyncIterator[Event]:
+    async def _answer(self, question: Question) -> AsyncGenerator[Event, None]:
         found, version = await self._search(question)
         if not found.fragments or found.similarity < self._settings.min_similarity:
             yield await self._refuse(question, Reason.NO_MATERIAL)
@@ -111,8 +132,11 @@ class Answering:
             return
 
         text, shown = "", 0
-        async with self._models.call("chat", provider, prompt) as call:
-            async for part in provider.stream(prompt, call.usage):
+        async with (
+            self._models.call("chat", provider, prompt) as call,
+            aclosing(provider.stream(prompt, call.usage)) as parts,
+        ):
+            async for part in parts:
                 call.got_text()
                 text += part
                 if prompts.may_become_refusal(text):
@@ -195,7 +219,7 @@ class Answering:
     ) -> Event:
         text = REFUSALS[reason] + HANDED_OVER
         async with self._sessions() as db:
-            await _finish(db, question, MessageStatus.REFUSED, text, call_id)
+            await _finish(db, question, MessageStatus.REFUSED, text, call_id, reason)
             db.add(
                 Handoff(
                     question_id=question.id,
@@ -218,6 +242,7 @@ class Answering:
             value = await self._redis.get(key)
         except RedisError:
             return None
+        CACHE.labels(key.split(":")[1], "hit" if value else "miss").inc()
         return value.decode() if isinstance(value, bytes) else value
 
     async def _store(self, key: str, value: str) -> None:
@@ -233,13 +258,17 @@ async def _finish(
     status: MessageStatus,
     text: str,
     call_id: uuid.UUID | None,
+    reason: str = "",
 ) -> None:
-    await db.execute(
+    saved = await db.scalar(
         update(ChatMessage)
         # A saved answer stays, even if the page was closed right after that.
         .where(ChatMessage.id == question.answer_id, ChatMessage.status == MessageStatus.STREAMING)
         .values(status=status, content=text, llm_call_id=call_id)
+        .returning(ChatMessage.id)
     )
+    if saved:
+        ANSWERS.labels(status, reason).inc()
 
 
 def _key(kind: str, *parts: object) -> str:

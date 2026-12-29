@@ -315,3 +315,19 @@ input[type="checkbox"]:focus-visible { outline: 3px solid var(--pen); outline-of
   .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .facts dd + dt { margin-top: 0.75rem; }
 }
+
+section > .scroll, section > .scroll ~ p { margin-top: 1rem; }
+.figures { width: 100%; max-width: 44rem; border-collapse: collapse; }
+.figures :is(th, td) { padding: 0.625rem 1rem 0.625rem 0; border-bottom: 1px solid var(--rule); font-weight: 400; text-align: left; vertical-align: baseline; }
+.figures thead th { color: var(--pencil); font-size: 0.875rem; }
+.figures .amount { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.figures tbody .amount { font-weight: 600; }
+.figures .part :is(th, td) { padding-block: 0.375rem; }
+.figures .part th { padding-left: 1.5rem; color: var(--pencil); }
+.figures .part .amount { font-weight: 400; }
+
+.roster { display: grid; gap: 0.75rem; justify-items: start; margin-top: 1.25rem; }
+.roster p { margin: 0; }
+.roster .scroll { width: 100%; }
+/* A password broken into two lines is easy to copy wrongly. The table scrolls instead. */
+.roster code { white-space: nowrap; }

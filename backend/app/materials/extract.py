@@ -1,5 +1,6 @@
-"""Text extraction from PDF, DOCX and Markdown. Runs in the reader process, see reader.py."""
+"""Text extraction from the files of a teacher. Runs in the reader process, see reader.py."""
 
+import html
 import re
 import zipfile
 from collections.abc import Iterator
@@ -11,6 +12,14 @@ MAX_PAGES = 1000
 MAX_UNPACKED = 200 * 1024 * 1024
 MAX_TEXT = 3_000_000
 MAX_HEADING = 200
+# About a minute of speech. Fits into one fragment, so every fragment knows its own time.
+SPEECH_CHARS = 700
+MAX_SPEECH_CHARS = 950
+
+CUE_TIME = re.compile(r"(?:(\d{1,3}):)?(\d{2}):(\d{2})[.,]\d{3}\s+-->\s")
+SUBTITLES = re.compile(r"\s*(?:WEBVTT\b|\d+\s*\n\s*(?:\d{1,3}:)?\d{2}:\d{2}[.,]\d{3}\s+-->\s)")
+# Only real tags: "age < 30 and x > 5" is speech about SQL.
+CUE_TAG = re.compile(r"</?(?:v|c|i|b|u|lang|ruby|rt|font)\b[^<>]*>|<[\d:.]+>")
 
 
 class ExtractError(Exception):
@@ -109,6 +118,9 @@ def read_markdown(path: Path) -> Iterator[Block]:
     from markdown_it import MarkdownIt
 
     source = path.read_text(encoding="utf-8-sig")
+    # By content, like all the other types: the name of the file is not kept with it.
+    if SUBTITLES.match(source) and CUE_TIME.search(source):
+        return read_subtitles(source)
     # Not splitlines(): it also splits at rare characters such as U+2028, the parser does not,
     # and all line numbers after such a character would be wrong.
     lines = source.split("\n")
@@ -125,6 +137,39 @@ def read_markdown(path: Path) -> Iterator[Block]:
                 yield 0, "\n".join(lines[token.map[0] : token.map[1]])
 
     return _with_headings(items())
+
+
+def read_subtitles(source: str) -> Iterator[Block]:
+    """SRT and WebVTT. The heading is the time, so an answer points at a minute of the video."""
+    start, spoken, last = "", "", ""
+    for cue in re.split(r"\n\s*\n", source):
+        lines = [line.strip() for line in cue.split("\n")]
+        times = ((i, CUE_TIME.match(line)) for i, line in enumerate(lines))
+        index, time = next(((i, found) for i, found in times if found), (0, None))
+        if time is None:
+            # The title of the file, notes and styles.
+            continue
+        for raw in lines[index + 1 :]:
+            line = html.unescape(CUE_TAG.sub("", raw)).strip()
+            # Automatic subtitles show the previous line again above the new one.
+            if not line or line == last:
+                continue
+            if len(spoken) + len(line) > MAX_SPEECH_CHARS and spoken:
+                yield Block(spoken, [f"Запись с {start}"])
+                spoken = ""
+            start = start if spoken else _clock(time)
+            spoken = f"{spoken} {line}".lstrip()
+            last = line
+            if len(spoken) >= SPEECH_CHARS and spoken.endswith((".", "!", "?", "…")):
+                yield Block(spoken, [f"Запись с {start}"])
+                spoken = ""
+    if spoken:
+        yield Block(spoken, [f"Запись с {start}"])
+
+
+def _clock(time: re.Match[str]) -> str:
+    hours, minutes, seconds = int(time[1] or 0), int(time[2]), time[3]
+    return f"{hours}:{minutes:02}:{seconds}" if hours else f"{minutes}:{seconds}"
 
 
 def _with_headings(items: Iterator[tuple[int, str]]) -> Iterator[Block]:

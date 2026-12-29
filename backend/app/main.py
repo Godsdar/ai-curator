@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 
 import app.models  # noqa: F401  see the comment there
 from app import health
+from app.analytics.router import router as analytics_router
 from app.applications.router import router as applications_router
 from app.auth.router import router as auth_router
 from app.chat.router import router as chat_router
@@ -15,6 +16,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
+from app.core.metrics import serve_metrics
 from app.core.middleware import OriginCheckMiddleware, RequestContextMiddleware
 from app.courses.router import router as courses_router
 from app.crm.router import router as crm_router
@@ -40,6 +42,7 @@ ROUTERS = (
     applications_router,
     crm_router,
     telegram_router,
+    analytics_router,
 )
 
 
@@ -49,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        serve_metrics(settings.metrics_port)
         engine = create_engine(str(settings.database_url))
         redis = Redis.from_url(str(settings.redis_url), socket_timeout=1, socket_connect_timeout=1)
         app.state.session_factory = sessions = create_session_factory(engine)

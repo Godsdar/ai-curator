@@ -136,3 +136,73 @@ async def test_course_input_is_checked(login: Login, make_user: MakeUser, db: As
     for change in ({"title": None}, {"description": "\x00"}, {"description": "a" * 100_001}):
         assert (await admin.patch(url, json=change)).status_code == 422
     assert (await db.scalars(select(Course.title))).all() == ["Курс a"]
+
+
+async def test_students_are_added_by_a_list(
+    login: Login, make_user: MakeUser, db: AsyncSession
+) -> None:
+    await make_user(Role.ADMIN)
+    old, teacher = await make_user(Role.STUDENT), await make_user(Role.TEACHER)
+    admin = await login("admin@demo.example")
+    course = (await admin.post("/api/courses", json={"title": "Курс"})).json()
+    url = f"/api/courses/{course['id']}/students"
+    body = {
+        "students": [
+            {"email": "Anna@demo.example", "full_name": "Анна Демо"},
+            {"email": "anna@demo.example", "full_name": "Анна Второй Раз"},
+            {"email": old.email, "full_name": "Другое Имя"},
+            {"email": teacher.email, "full_name": "Преподаватель"},
+        ]
+    }
+    first = await admin.post(url, json=body)
+    assert first.status_code == 200
+    assert first.headers["Cache-Control"] == "no-store"
+    added = first.json()
+    assert [(a["email"], a["full_name"]) for a in added["created"]] == [
+        ("anna@demo.example", "Анна Демо")
+    ]
+    assert [p["full_name"] for p in added["enrolled"]] == [old.full_name]
+    assert [p["email"] for p in added["refused"]] == [teacher.email]
+    # The shown password works, the old one was not touched.
+    await login("anna@demo.example", added["created"][0]["password"])
+    await login(old.email)
+
+    again = (await admin.post(url, json=body)).json()
+    assert again["created"] == []
+    assert len(again["enrolled"]) == 2
+    people = (await admin.get(f"/api/courses/{course['id']}/people")).json()
+    assert {p["email"] for p in people["students"]} == {"anna@demo.example", old.email}
+    assert people["teachers"] == []
+
+
+async def test_the_same_list_sent_twice_at_once_makes_one_account(
+    login: Login, make_user: MakeUser, db: AsyncSession
+) -> None:
+    await make_user(Role.ADMIN)
+    admin = await login("admin@demo.example")
+    course = (await admin.post("/api/courses", json={"title": "Курс"})).json()
+    people = [{"email": f"s{i}@demo.example", "full_name": f"Ученик {i}"} for i in range(5)]
+    answers = await asyncio.gather(
+        *(
+            admin.post(f"/api/courses/{course['id']}/students", json={"students": order})
+            for order in (people, people[::-1], people)
+        )
+    )
+    assert [a.status_code for a in answers] == [200, 200, 200]
+    created = [account for a in answers for account in a.json()["created"]]
+    assert sorted(account["email"] for account in created) == [p["email"] for p in people]
+    # Each shown password must be the one that was saved.
+    for account in created:
+        await login(account["email"], account["password"])
+
+
+async def test_one_wrong_line_adds_nobody(login: Login, make_user: MakeUser) -> None:
+    await make_user(Role.ADMIN)
+    admin = await login("admin@demo.example")
+    course = (await admin.post("/api/courses", json={"title": "Курс"})).json()
+    url = f"/api/courses/{course['id']}/students"
+    good, bad = {"email": "a@demo.example", "full_name": "А"}, {"email": "нет", "full_name": "Б"}
+    refused = await admin.post(url, json={"students": [good, bad]})
+    assert refused.status_code == 422
+    assert (await admin.get(f"/api/courses/{course['id']}/people")).json()["students"] == []
+    assert (await admin.post(url, json={"students": [good] * 201})).status_code == 422

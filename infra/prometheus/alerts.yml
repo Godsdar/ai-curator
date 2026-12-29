@@ -1,0 +1,68 @@
+# Every rule here means that a person has to do something. Checked by alerts.test.yml.
+# The names are in Russian because Grafana shows them to the administrator of the school.
+# Nobody gets a message about an alert yet, see D59.
+groups:
+  - name: curator
+    rules:
+      # absent: the address of a stopped container disappears, and there is nothing left to be 0.
+      - alert: Процесс не работает
+        expr: >
+          up{job!="rabbitmq-queues"} == 0 or absent(up{job="api"}) or absent(up{job="worker"})
+          or absent(up{job="scheduler"}) or absent(up{job="bot"}) or absent(up{job="rabbitmq"})
+        for: 2m
+        annotations:
+          summary: "{{ $labels.job }}: docker compose ps и docker compose logs {{ $labels.job }}"
+
+      # The first half: the scheduler or the database stands still. The second: the broker does.
+      - alert: События не доходят до очереди
+        expr: >
+          time() - curator_scheduler_last_round_timestamp_seconds > 120
+          or curator_outbox_oldest_seconds > 120
+        for: 1m
+        annotations:
+          summary: "Файлы и проверки ждут: не работает планировщик, база или RabbitMQ"
+
+      - alert: Есть невыполненные задачи
+        expr: rabbitmq_detailed_queue_messages{queue=~".+[.]dead"} > 0
+        for: 1m
+        annotations:
+          summary: "Задачи, которые не удалось выполнить: {{ $value }} в {{ $labels.queue }}"
+
+      # Both parts need a minimum: one error at night is 100% of the requests.
+      - alert: Много ошибок сервера
+        expr: >
+          sum(rate(curator_http_request_seconds_count{status=~"5..", route!~"/api/health/.*"}[10m]))
+          / sum(rate(curator_http_request_seconds_count{route!~"/api/health/.*"}[10m])) > 0.05
+          and sum(increase(curator_http_request_seconds_count{status=~"5..", route!~"/api/health/.*"}[10m])) > 5
+        for: 2m
+        annotations:
+          summary: "Ошибки сервера: {{ $value | humanizePercentage }} запросов"
+
+      - alert: Куратор не отвечает
+        expr: >
+          sum(increase(curator_answers_total{result="failed"}[30m]))
+          / sum(increase(curator_answers_total[30m])) > 0.2
+          and sum(increase(curator_answers_total{result="failed"}[30m])) > 2
+        for: 2m
+        annotations:
+          summary: "Куратор не отвечает на {{ $value | humanizePercentage }} вопросов"
+
+      # At 100% the external model is switched off until midnight UTC, see D17 and llm/models.py.
+      - alert: Дневной лимит денег почти исчерпан
+        expr: curator_llm_cost_today_usd > 0.8 * curator_llm_cost_limit_usd
+        annotations:
+          summary: "За день потрачено {{ $value | printf \"%.2f\" }} $, скоро внешняя модель отключится"
+
+      # The broker sees the disk of the server, so no separate program is needed for that.
+      - alert: Заканчивается место на диске
+        expr: rabbitmq_disk_space_available_bytes < 5e9
+        for: 5m
+        annotations:
+          summary: "На диске осталось {{ $value | humanize1024 }}B"
+
+      # Renewal starts weeks before the end. Zero also gets here: the certificate is not valid.
+      - alert: Сертификат не обновился
+        expr: curator_certificate_ends_timestamp_seconds - time() < 7 * 86400
+        for: 15m
+        annotations:
+          summary: "Сертификат {{ $labels.host }} не обновился. Когда он истечёт, сайт не откроется"

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.materials.models import Kind
 
-TEXT_SUFFIXES = {".md", ".markdown", ".txt"}
+TEXT_SUFFIXES = {".md", ".markdown", ".txt", ".srt", ".vtt"}
 
 
 def detect(path: Path, name: str) -> Kind | None:

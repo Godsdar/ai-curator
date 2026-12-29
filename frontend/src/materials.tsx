@@ -79,10 +79,10 @@ function Upload({ lessonId, onUploaded }: { lessonId: string; onUploaded: () => 
     <div className="upload">
       <label className={current ? "button file file-busy" : "button file"}>
         {current ? `Загружаем: ${current}` : "Загрузить файлы"}
-        <input type="file" multiple accept=".pdf,.docx,.md,.markdown,.txt" disabled={current !== ""}
+        <input type="file" multiple accept=".pdf,.docx,.md,.markdown,.txt,.srt,.vtt" disabled={current !== ""}
           onChange={(event) => void upload(event)} />
       </label>
-      <p className="note">PDF, DOCX, Markdown или текст, до {MAX_MB} МБ. Из сканов текст не извлекается.</p>
+      <p className="note">PDF, DOCX, Markdown, текст или субтитры к видео (SRT, VTT), до {MAX_MB} МБ. Из сканов текст не извлекается.</p>
       {errors.map((text) => <Alert key={text}>{text}</Alert>)}
     </div>
   );

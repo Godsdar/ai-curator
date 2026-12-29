@@ -4,6 +4,7 @@ import type { Role } from "./api.ts";
 import { AuthProvider, useAction, useAuth } from "./auth.tsx";
 import { ApplicationsPage } from "./pages/applications.tsx";
 import { ApplyPage } from "./pages/apply.tsx";
+import { AnalyticsPage } from "./pages/analytics.tsx";
 import { ChatPage } from "./pages/chat.tsx";
 import { CoursePage } from "./pages/course.tsx";
 import { CoursesPage } from "./pages/courses.tsx";
@@ -65,6 +66,7 @@ function Shell() {
           <Route path="/courses/:id" element={<ById page={CoursePage} />} />
           <Route path="/lessons/:id" element={<ById page={LessonPage} />} />
           {user.role === "student" && <Route path="/courses/:id/chat" element={<ById page={ChatPage} />} />}
+          {user.role !== "student" && <Route path="/courses/:id/analytics" element={<ById page={AnalyticsPage} />} />}
           {user.role !== "student" && <Route path="/questions" element={<QuestionsPage />} />}
           {user.role === "admin" && <Route path="/users" element={<UsersPage />} />}
           {user.role === "admin" && <Route path="/models" element={<ModelsPage />} />}

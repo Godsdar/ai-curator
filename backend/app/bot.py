@@ -14,6 +14,7 @@ from app.core.config import IntegrationSettings, Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.errors import UNAVAILABLE
 from app.core.logging import configure_logging
+from app.core.metrics import serve_metrics
 from app.materials.processing import Sessions
 from app.telegram.client import Telegram, TelegramBusy, TelegramError
 from app.telegram.links import Outcome, connect, disconnect_chat
@@ -108,6 +109,7 @@ async def check_name(telegram: Telegram, settings: Settings) -> None:
 async def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
+    serve_metrics(settings.metrics_port)
     stop = stop_on_signal()
     integrations = IntegrationSettings()
     if integrations.telegram_bot_token is None:

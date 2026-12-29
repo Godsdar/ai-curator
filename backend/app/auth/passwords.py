@@ -1,6 +1,7 @@
 """Password hashing (Argon2id)."""
 
 import os
+import secrets
 
 from anyio import CapacityLimiter, to_thread
 from argon2 import PasswordHasher
@@ -11,6 +12,15 @@ _hasher = PasswordHasher()
 _DUMMY_HASH = _hasher.hash("no such user")
 # One check takes 64 MB. Without the limit forty people signing in at once would take 2.5 GB.
 _slots = CapacityLimiter(min(4, os.cpu_count() or 1))
+
+
+# Without characters that look alike: people copy the first password by hand.
+_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
+def new_password() -> str:
+    """About 69 random bits."""
+    return "".join(secrets.choice(_ALPHABET) for _ in range(14))
 
 
 def _verify(stored: str, password: str) -> bool:

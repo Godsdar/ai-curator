@@ -6,6 +6,7 @@ Its answers say nothing about the quality of a real one.
     uvicorn mocks.ollama:app --port 11434
 """
 
+import asyncio
 import json
 import math
 import re
@@ -74,7 +75,10 @@ def answer_by_default(prompt: str) -> str:
 
 
 class FakeOllama:
-    def __init__(self) -> None:
+    def __init__(self, *, pause: float = 0) -> None:
+        """The pause between words is for the stack: it shows whether anything on the way
+        collects the answer into one piece."""
+        self.pause = pause
         # What a test expects from the model. By default it repeats the materials or reviews a work.
         self.reply: Reply = answer_by_default
         self.is_down = False
@@ -112,6 +116,7 @@ class FakeOllama:
     async def _lines(self, answer: str, prompt_tokens: int) -> AsyncIterator[str]:
         parts = re.findall(r"\s*\S+|\s+$", answer)
         for part in parts:
+            await asyncio.sleep(self.pause)
             yield self._line(part)
         yield self._line(
             "",
@@ -127,4 +132,4 @@ class FakeOllama:
         return json.dumps({"message": message, "done": done, **more}, ensure_ascii=False) + "\n"
 
 
-app = FakeOllama().app
+app = FakeOllama(pause=0.05).app

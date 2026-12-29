@@ -480,3 +480,88 @@ There is no Bitrix24 portal and no Telegram bot in this project. Everything belo
 - **Options.** Create the reminders for the whole course when the assignment is published, with a time to send them; a separate timer for every deadline.
 - **Why.** In advance nobody knows who will have submitted, whether the deadline moves or the student leaves the course. All of that would have to be undone. A moved deadline gives a new key and so a new reminder.
 - **Downsides.** An assignment published less than a day before its deadline reminds almost at once. The query runs every minute, also when there is nothing to do.
+
+# Stage 7, operations (29 December 2026)
+
+## D57. Metrics have their own port, one process per container
+
+- **Decision.** `api`, `worker` and `scheduler` each open port 9000 with nothing but metrics. The port is not published, and Nginx does not know it. One uvicorn process per container; more capacity means more containers (`--scale api=3`), and Prometheus finds them through the DNS of Docker.
+- **Options.** `/metrics` in the API, closed by a rule in Nginx; several uvicorn workers with the multiprocess mode of `prometheus-client`.
+- **Why.** A rule in Nginx can be forgotten when the file changes, a port that nobody can reach cannot. The multiprocess mode needs a shared folder that must be cleaned at every start, and it loses some kinds of metrics. A copy of a container is a simpler unit: it has its own memory limit and its own line on the chart.
+- **Downsides.** Whoever gets into the network of the containers can read the metrics without a password. They have no personal data.
+- **Check.** `scripts/smoke.py` asks for `/metrics` in four ways from the outside.
+
+## D58. What is counted, and where
+
+- **Decision.** Each metric lives next to the code it describes. Labels are only values from the code and the settings: the template of a route, a topic, a model, a reason of a refusal. An answer is counted when its row in the database changes for the last time. Queue depth comes from the plugin of RabbitMQ, the numbers of the outbox and today's cost from the scheduler.
+- **Options.** One module with all metrics; exporters for PostgreSQL, Redis and the host; labels with a course or a user.
+- **Why.** A label with an id creates a new row for every person and keeps it for a month, and it is personal data. A method of HTTP is a word chosen by the client, so unknown ones become `other`. The cost is read from the database, because counters start from zero after a restart and the limit does not.
+- **Downsides.** No metrics of PostgreSQL itself and of the host, apart from free disk, which RabbitMQ reports. Nobody can see one course on its own.
+
+## D59. Prometheus and Grafana as a profile, alerts without messages
+
+- **Decision.** `COMPOSE_PROFILES=monitoring` starts Prometheus 3.13 (long-term support) and Grafana 13.4 with two dashboards and eight alerts from the repository. Grafana listens on 127.0.0.1:3001 only. Metrics are kept for 30 days or 1 GB.
+- **Options.** Always on; a paid cloud; Alertmanager with messages.
+- **Why.** They take about 300 MB, and nobody needs them for development. Every alert is something a person can act on, and each one has a test in `alerts.test.yml`. That test found a mistake: two dead processes looked like one.
+- **Downsides.** Nobody receives a message, someone has to look. Messages need an address or a bot, and that is a question for the owner. If the whole server is down, nothing here notices it: that takes a check from the outside. The image of Grafana takes 1.9 GB, the slim one cannot read Prometheus without a download.
+
+## D60. Nginx asks for the certificate itself
+
+- **Decision.** The official ACME module of Nginx, which is already in the image `nginx:1.30-alpine`. It gets the certificate over port 80, stores it in a volume and renews it without a restart. TLS 1.2 and 1.3 by the "intermediate" profile of Mozilla, HTTP/2, HSTS for two years without subdomains.
+- **Options.** certbot in a second container; Caddy or Traefik in front of or instead of Nginx.
+- **Why.** certbot needs a shared folder, a schedule, a signal to Nginx, and a temporary certificate for the very first start. Every one of these is a known way to end up with an expired certificate. Nginx is a requirement, so Caddy would be a second proxy.
+- **Downsides.** The module is young (0.4), and there is less experience with it. If it breaks, certbot can put its files in the same place. Let's Encrypt no longer sends warnings about expiry, so the scheduler measures the certificate, and there is an alert at seven days.
+- **Check.** With Pebble, a test authority: issued at the first start, a certificate for four minutes was replaced after about two, without a restart. The real Let's Encrypt was not tried.
+
+## D61. A server is the same Compose file plus one more
+
+- **Decision.** `compose.prod.yaml` holds only what differs: HTTPS, no root where possible, read-only file systems, no capabilities, limits of memory and processes, rotation of logs, daily copies. `.env` names both files, so all commands stay the same. Images are built on the server. `make deploy` starts with `scripts/check-prod.py`, which refuses unsafe settings.
+- **Options.** A separate full file; Kubernetes; images from a registry.
+- **Why.** Two full files drift apart. A registry means publishing the images or paying for a private one. The checks are a script and not a list in a document, because a list is not read on the third update.
+- **Only IPv4.** For visitors with IPv6 Docker shows its own address instead of theirs. They would share one limit of wrong passwords, and one attacker would lock out everybody. So the domain must not have an `AAAA` record.
+- **Ollama.** As D15 says, in a container on a server, for the vectors. Without a graphics card a question takes 0.8 seconds, a fragment 1.7. The model is never unloaded.
+- **Downsides.** Building takes memory and time on the server. The site does not work for a moment during an update. The container `backup` works as root with three capabilities: it has to read and return files of other owners. CI checks this file only for mistakes in the settings, it does not start it.
+
+## D62. Backups are plain files, a restore is a rename
+
+- **Decision.** `pg_dump` and `tar` with checksums, in the image of the database. The database is copied first, then the files. A restore unpacks everything next to the current data and swaps the databases by renaming. Before it, the current state is copied too.
+- **Options.** A copy of the volumes; continuous archiving with WAL-G or pgBackRest; `pg_restore --clean` over the working database.
+- **Why.** A copy of the volume of a running database is broken, and it cannot be read by another version. Continuous archiving would lose minutes instead of a day, but it needs a storage and an owner who understands it. `--clean` over the working database leaves half of it if the copy is bad.
+- **Why the database goes first.** A file uploaded in between is then an extra file. The other way round it would be a lost one.
+- **Downsides.** Up to a day of work can be lost. The copies are on the same disk and not encrypted: taking them away is a manual step in `docs/deploy.md`. During a restore there are two databases, so the disk needs that much space.
+- **Check.** The volumes were deleted and restored: the checksums of 16 tables and of all files are the same. An update with a migration that deletes a table was taken back the same way. CI repeats the first of these on every pull request.
+
+## D63. Nginx limits only the sign-in
+
+- **Decision.** Two sign-ins a second from one address, with a reserve of 150. The chat has no limit in Nginx.
+- **Options.** A limit for all requests; none at all.
+- **Why.** The API counts wrong passwords precisely, but in Redis, and D17 lets it work without Redis. Each attempt costs 64 MB and tens of milliseconds of Argon2. The limit in Nginx stands before all that. The reserve is for a class that signs in from one address at the start of a lesson.
+- **Why not the chat.** The API already allows 30 questions an hour per student, and the money is limited in PostgreSQL. A limit by address would stop a whole class because of one student.
+- **Downsides.** It does not help against an attack from many addresses.
+- **Check.** 200 sign-ins at once from one address: 153 reached the API, 47 got a 429 in the usual format.
+
+# Beyond the plan (29 December 2026)
+
+## D64. Subtitles are a text with times instead of headings
+
+- **Problem.** Many courses are mostly video, and the curator reads only text.
+- **Decision.** SRT and WebVTT files are accepted. They are cut after the end of a sentence at about 700 characters, a minute of speech. The heading of a piece is its time, "Запись с 12:30", so an answer points at a minute of the video.
+- **Options.** Recognising speech ourselves needs one more model and a lot of memory, and most video services already give subtitles.
+- **Why without a new type.** A file is recognised by its first lines, and the rest of the way is the same as for Markdown. A new type would need a migration and gives nothing.
+- **Downsides.** Mistakes of automatic subtitles get into the answers. Automatic subtitles without punctuation are cut by length, sometimes in the middle of a thought. The link opens the lesson, not the video at that second: lessons do not know their video.
+
+## D65. Students are added by a list, passwords are shown once
+
+- **Problem.** An administrator had to create accounts one by one, which is not possible for a hundred students.
+- **Decision.** One request takes up to 200 addresses with names, creates the missing accounts and enrolls everybody. It is all or nothing, and it is safe to repeat: an existing account keeps its password and name. New passwords are random, 14 characters, returned once and not stored.
+- **Options.** Letters with a link to set a password are better, but need a mail server and its settings. Until then the administrator hands the passwords over, as before.
+- **Details.** The rows are inserted in the order of addresses, otherwise two lists sent at once could block each other. In the downloaded table a name that looks like a formula gets an apostrophe in front.
+- **Downsides.** Passwords pass through the administrator's hands and stay in the downloaded file. Nothing makes a student change the first password.
+
+## D67. Fragments go to the vector model four at a time
+
+- **Problem.** On a server without a graphics card a question waited 44 to 63 seconds while a file was being processed: Ollama finishes a whole batch of 32 fragments before it takes the question.
+- **Decision.** Batches of 4. The same question waits 4 to 6 seconds, and the file takes no longer.
+- **Measured on a Mac with a graphics processor.** 64 fragments take 2.2 seconds in batches of 32, 16, 8 and 4 alike. The longest wait falls from 1.1 to 0.14 seconds.
+- **Options.** A second Ollama for files needs 1.3 GB more; files only at night would leave a teacher without an answer until the morning.
+- **Downsides.** Eight times more requests. A graphics card with more memory may prefer large batches, nobody has tried it here.

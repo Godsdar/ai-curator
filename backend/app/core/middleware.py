@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.errors import error_body
 from app.core.logging import request_id_var
+from app.core.metrics import observe_request
 
 logger = logging.getLogger("app.access")
 
@@ -59,15 +60,17 @@ class RequestContextMiddleware:
             body = error_body("internal_error", "Внутренняя ошибка", request_id=request_id)
             await JSONResponse(body, 500)(scope, receive, send_with_id)
         finally:
-            route = scope.get("route")
+            # The path template, not the path itself: no ids or parameters.
+            route = getattr(scope.get("route"), "path", "no route")
+            seconds = time.perf_counter() - started
+            observe_request(scope["method"], route, status, seconds)
             logger.info(
                 "request",
                 extra={
                     "method": scope["method"],
-                    # The path template, not the path itself: no ids or parameters.
-                    "route": getattr(route, "path", "no route"),
+                    "route": route,
                     "status": status,
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                    "duration_ms": round(seconds * 1000, 1),
                 },
             )
             request_id_var.reset(token)

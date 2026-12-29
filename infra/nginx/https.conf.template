@@ -1,0 +1,49 @@
+# The site in production. ${DOMAIN} and ${ACME_DIRECTORY} are filled in when the container starts.
+include /etc/nginx/common.conf;
+
+# Nginx itself asks Let's Encrypt for the certificate and renews it without a restart. D60.
+acme_issuer letsencrypt {
+    uri ${ACME_DIRECTORY};
+    state_path /var/lib/acme;
+    accept_terms_of_service;
+}
+resolver 127.0.0.11 valid=10s;
+
+# "Intermediate" of https://ssl-config.mozilla.org, version 6.0.
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1:secp384r1;
+ssl_session_cache shared:tls:10m;
+ssl_session_timeout 1d;
+ssl_session_tickets off;
+
+# Let's Encrypt checks the domain here, everybody else goes to HTTPS.
+server {
+    listen 80;
+    server_tokens off;
+    access_log /var/log/nginx/access.log json;
+
+    location / {
+        # Our own name, not the one from the request: that one comes from outside.
+        return 301 https://${DOMAIN}$request_uri;
+    }
+}
+
+# Whoever comes by the IP address or by another name gets no certificate and no page.
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    acme_certificate letsencrypt;
+    ssl_certificate $acme_certificate;
+    ssl_certificate_key $acme_certificate_key;
+    ssl_certificate_cache max=2;
+
+    include /etc/nginx/app.conf;
+}

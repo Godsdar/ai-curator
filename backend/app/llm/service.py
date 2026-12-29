@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.llm.base import LLMError, Prompt
-from app.llm.models import PRICES, SETTING, Choice, Models
+from app.llm.models import PRICES, SETTING, Choice, Models, spent_today
 from app.llm.schemas import CheckOut, ModelOut, SettingsOut
 from app.llm.tables import AppSetting
 
@@ -41,7 +41,7 @@ async def read_settings(db: AsyncSession, models: Models, settings: Settings) ->
         available=[_describe(choice) for choice in models.available()],
         missing=saved.value["model"] if saved and is_missing else None,
         has_key=settings.anthropic_api_key is not None,
-        spent_today_usd=await models.spent_today(db),
+        spent_today_usd=await spent_today(db),
         daily_limit_usd=settings.daily_cost_limit_usd,
     )
 

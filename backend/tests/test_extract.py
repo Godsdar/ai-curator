@@ -226,3 +226,55 @@ def test_fragments_do_not_mix_sections_and_fit_the_limit() -> None:
 
 def test_word_longer_than_the_limit_is_still_cut() -> None:
     assert [len(f.text) for f in split([Block("x" * 250)], max_chars=100)] == [100, 100, 50]
+
+
+SRT = """\
+1
+00:00:01,000 --> 00:00:04,000
+Сегодня про <i>индексы</i>.
+
+2
+00:00:04,000 --> 00:00:06,500
+Условие age < 30 AND x > 5
+без индекса читает всю таблицу.
+"""
+
+
+def test_subtitles_point_at_the_time_of_the_video(tmp_path: Path) -> None:
+    path = tmp_path / "file"
+    path.write_bytes(SRT.replace("\n", "\r\n").encode("utf-8-sig"))
+    assert detect(path, "Урок 1.SRT") == Kind.MARKDOWN
+    assert extract(path, "markdown") == [
+        Block(
+            "Сегодня про индексы. Условие age < 30 AND x > 5 без индекса читает всю таблицу.",
+            ["Запись с 0:01"],
+        )
+    ]
+
+
+def test_long_subtitles_are_split_by_time_and_do_not_repeat(tmp_path: Path) -> None:
+    cues = [
+        f"01:{i:02}:00.000 --> 01:{i:02}:50.000 align:start\nФраза {i - 1} лекции.\n"
+        f"<v Лектор>Фраза {i} <01:00:01.000>лекции&nbsp;про&amp;базы.</v>"
+        for i in range(60)
+    ]
+    path = tmp_path / "file"
+    path.write_text("WEBVTT - Лекция\n\nNOTE черновик\n\n" + "\n\n".join(cues))
+    blocks = extract(path, "markdown")
+    assert blocks[0].heading_path == ["Запись с 1:00:00"]
+    assert "черновик" not in " ".join(b.text for b in blocks)
+    assert "<" not in " ".join(b.text for b in blocks)
+    assert len(blocks) > 2
+    assert len({b.heading_path[0] for b in blocks}) == len(blocks)
+    assert all(len(b.text) <= extract_module.MAX_SPEECH_CHARS for b in blocks)
+    # Cut only after the end of a sentence.
+    assert all(b.text.endswith(".") for b in blocks)
+    # Every phrase is in the text, and the time of a block is the time of its first phrase.
+    minute = int(blocks[1].heading_path[0].split(":")[1])
+    assert blocks[1].text.startswith(f"Фраза {minute - 1} лекции.")
+
+
+def test_text_about_subtitles_stays_a_text(tmp_path: Path) -> None:
+    path = tmp_path / "file"
+    path.write_text("WEBVTT это формат субтитров.\n\n# Время\n\nПишется со стрелкой.")
+    assert [b.heading_path for b in extract(path, "markdown")] == [[], ["Время"]]

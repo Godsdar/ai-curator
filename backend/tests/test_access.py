@@ -43,6 +43,7 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/courses/{course_id}/people"): ADMIN,
     ("PUT", "/api/courses/{course_id}/teachers/{user_id}"): ADMIN,
     ("DELETE", "/api/courses/{course_id}/teachers/{user_id}"): ADMIN,
+    ("POST", "/api/courses/{course_id}/students"): ADMIN,
     ("PUT", "/api/courses/{course_id}/students/{user_id}"): ADMIN,
     ("DELETE", "/api/courses/{course_id}/students/{user_id}"): ADMIN,
     ("POST", "/api/courses/{course_id}/lessons"): STAFF,
@@ -84,6 +85,7 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/me/telegram"): STUDENT,
     ("DELETE", "/api/me/telegram"): STUDENT,
     ("POST", "/api/me/telegram/link"): STUDENT,
+    ("GET", "/api/courses/{course_id}/analytics"): STAFF,
 }
 
 
@@ -178,6 +180,7 @@ OWN_ONLY: dict[tuple[str, str], dict[str, Any]] = {
             "items": [{"criterion_id": str(criterion_id("a")), "score": 5}],
         }
     },
+    ("GET", "/api/courses/{course_id}/analytics"): {},
 }
 
 

@@ -1,8 +1,10 @@
 import uuid
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.schemas import LongText, Patch, Request, Title
+from app.users.schemas import Email, FullName
 
 
 class CourseOut(BaseModel):
@@ -77,3 +79,28 @@ class Person(BaseModel):
 class CoursePeople(BaseModel):
     teachers: list[Person]
     students: list[Person]
+
+
+class NewStudent(Request):
+    email: Email
+    full_name: FullName
+
+
+class StudentsAdd(Request):
+    # Hashing the passwords of two hundred people takes a few seconds, of thousands a minute.
+    students: Annotated[list[NewStudent], Field(min_length=1, max_length=200)]
+
+
+class NewAccount(BaseModel):
+    email: str
+    full_name: str
+    password: str
+
+
+class StudentsAdded(BaseModel):
+    # The passwords are here and nowhere else: the database keeps only hashes.
+    created: list[NewAccount]
+    # Had an account already. Their passwords and names stay as they were.
+    enrolled: list[Person]
+    # Teachers and administrators: they cannot be students.
+    refused: list[Person]

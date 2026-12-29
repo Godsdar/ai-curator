@@ -15,6 +15,18 @@ export interface UserPage {
   total: number;
 }
 
+export interface NewStudent {
+  email: string;
+  full_name: string;
+}
+
+export interface StudentsAdded {
+  /** The passwords come only once, the server does not keep them. */
+  created: (NewStudent & { password: string })[];
+  enrolled: Person[];
+  refused: Person[];
+}
+
 export interface NewUser {
   email: string;
   full_name: string;
@@ -264,6 +276,31 @@ export interface CrmSettings {
   responsible_id: number | null;
 }
 
+export interface CourseAnalytics {
+  days: number;
+  students: number;
+  questions: {
+    total: number;
+    students: number;
+    by_curator: number;
+    handed_over: Partial<Record<Handoff["reason"], number>>;
+    unanswered: number;
+    waiting: number;
+    teacher_median_minutes: number | null;
+  };
+  homework: {
+    submitted: number;
+    waiting: number;
+    reviewed: number;
+    without_draft: number;
+    scores: number;
+    scores_kept: number;
+    mean_correction_percent: number | null;
+    median_hours: number | null;
+  };
+  lessons: { id: string; position: number; title: string; completed: number; cited: number }[];
+}
+
 interface ErrorBody {
   error?: { code?: string; message?: string; fields?: { field: string; message: string }[] };
 }
@@ -339,6 +376,8 @@ export const api = {
     request<UserPage>("GET", `/admin/users?offset=${offset}&limit=${limit}`),
   findUsers: (role: Role, q: string, limit: number) =>
     request<UserPage>("GET", `/admin/users?${new URLSearchParams({ role, q, limit: String(limit) })}`),
+  addStudents: (courseId: string, students: NewStudent[]) =>
+    request<StudentsAdded>("POST", `/courses/${courseId}/students`, { students }),
   createUser: (user: NewUser) => request<User>("POST", "/admin/users", user),
   updateUser: (id: string, changes: UserChanges) =>
     request<User>("PATCH", `/admin/users/${id}`, changes),
@@ -356,6 +395,9 @@ export const api = {
     request<void>("PUT", `/courses/${id}/${group}/${userId}`),
   removePerson: (id: string, group: Members, userId: string) =>
     request<void>("DELETE", `/courses/${id}/${group}/${userId}`),
+
+  analytics: (id: string, days: number) =>
+    request<CourseAnalytics>("GET", `/courses/${id}/analytics?days=${days}`),
 
   createLesson: (courseId: string, title: string) =>
     request<Lesson>("POST", `/courses/${courseId}/lessons`, { title }),
