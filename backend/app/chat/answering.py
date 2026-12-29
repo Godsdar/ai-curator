@@ -8,7 +8,8 @@ import hashlib
 import json
 import logging
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import aclosing
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -85,14 +86,19 @@ class Answering:
         self._models = models
         self._settings = settings
 
-    async def run(self, question: Question) -> AsyncIterator[Event]:
-        """Whatever happens, the answer does not stay "in progress" in the database."""
+    async def run(self, question: Question) -> AsyncGenerator[Event, None]:
+        """Whatever happens, the answer does not stay "in progress" in the database.
+
+        A stream inside a stream needs aclosing: without it a closed page leaves the inner one
+        to the garbage collector, and the model goes on writing until then.
+        """
         finished = False
         try:
             yield Event("meta", {"question_id": question.id, "answer_id": question.answer_id})
-            async for event in self._answer(question):
-                finished = finished or event.name in {"done", "refusal"}
-                yield event
+            async with aclosing(self._answer(question)) as events:
+                async for event in events:
+                    finished = finished or event.name in {"done", "refusal"}
+                    yield event
         except Exception as exc:
             if isinstance(exc, LLMError):
                 logger.warning("no answer", extra={"error": exc.code, "question_id": question.id})
@@ -107,7 +113,7 @@ class Answering:
                 with CancelScope(shield=True):
                     await self._give_up(question, MessageStatus.INTERRUPTED)
 
-    async def _answer(self, question: Question) -> AsyncIterator[Event]:
+    async def _answer(self, question: Question) -> AsyncGenerator[Event, None]:
         found, version = await self._search(question)
         if not found.fragments or found.similarity < self._settings.min_similarity:
             yield await self._refuse(question, Reason.NO_MATERIAL)
@@ -126,8 +132,11 @@ class Answering:
             return
 
         text, shown = "", 0
-        async with self._models.call("chat", provider, prompt) as call:
-            async for part in provider.stream(prompt, call.usage):
+        async with (
+            self._models.call("chat", provider, prompt) as call,
+            aclosing(provider.stream(prompt, call.usage)) as parts,
+        ):
+            async for part in parts:
                 call.got_text()
                 text += part
                 if prompts.may_become_refusal(text):

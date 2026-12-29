@@ -1,6 +1,6 @@
 """The external model: Claude API."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any, Literal
 
 from anthropic import (
@@ -28,7 +28,7 @@ class Claude:
         self._masker = masker
         self.model = model
 
-    async def stream(self, prompt: Prompt, usage: Usage) -> AsyncIterator[str]:
+    async def stream(self, prompt: Prompt, usage: Usage) -> AsyncGenerator[str, None]:
         restorer = Restorer(self._masker)
         try:
             async with self._client.messages.stream(**self._request(prompt, "low")) as stream:
