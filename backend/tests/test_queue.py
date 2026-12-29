@@ -20,10 +20,9 @@ from app.core.config import Settings
 from app.materials import processing
 from app.materials.models import Chunk
 from app.materials.processing import process_material
-from app.messaging import topics
 from app.messaging.broker import Consumer, RetryPolicy, declare, publish
 from app.messaging.models import OutboxEvent
-from app.messaging.topics import PROCESS_MATERIAL
+from app.messaging.topics import ALL, PROCESS_MATERIAL
 from app.scheduler import publish_pending
 from tests.conftest import Login, MakeUser
 from tests.school import make_class, upload
@@ -51,7 +50,7 @@ class Stand:
     async def publish_all(self) -> int:
         async with await self.connect() as connection:
             channel = await connection.channel()
-            for topic in topics.ALL:
+            for topic in ALL:
                 await declare(channel, topic, self.policy)
             return await publish_pending(self.sessions, lambda event: publish(channel, event))
 
@@ -103,9 +102,10 @@ async def stand(
     yield stand
     async with await stand.connect() as connection:
         channel = await connection.channel()
-        for topic in topics.ALL:
-            for name in (topic, f"{topic}.dead"):
-                await channel.queue_delete(name)
+        # The worker declares the queues of all topics, with the pauses of this test.
+        for topic in ALL:
+            await channel.queue_delete(topic)
+            await channel.queue_delete(f"{topic}.dead")
 
 
 def failing(times: int) -> tuple[Callable[..., Any], list[float]]:

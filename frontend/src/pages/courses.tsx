@@ -2,6 +2,7 @@ import { Link, useNavigate } from "react-router";
 import { api, type Role } from "../api.ts";
 import { useAuth } from "../auth.tsx";
 import { useLoad } from "../load.ts";
+import { Telegram } from "../telegram.tsx";
 import { Loaded, PageTitle, TitleForm } from "../ui.tsx";
 
 const EMPTY: Record<Role, string> = {
@@ -30,6 +31,7 @@ export function CoursesPage() {
           </ul>
         )}
       </Loaded>
+      {user.role === "student" && <Telegram />}
       {user.role === "admin" && (
         <section>
           <h2>Новый курс</h2>

@@ -1,5 +1,6 @@
 """Application settings. Environment variables are the only source."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -11,7 +12,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Fields without a default are required: the application will not start without them."""
 
-    model_config = SettingsConfigDict(env_prefix="APP_", extra="ignore")
+    # Compose passes a variable that is not set as an empty string.
+    model_config = SettingsConfigDict(env_prefix="APP_", extra="ignore", env_ignore_empty=True)
 
     env: Literal["dev", "test", "prod"] = "prod"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -49,6 +51,17 @@ class Settings(BaseSettings):
     # Well above the size of a class: a whole school may sit behind one address.
     login_max_failures_per_ip: int = Field(default=100, ge=1)
 
+    # A whole class may apply from one address on an open day.
+    applications_per_hour: int = Field(default=30, ge=1)
+    # Only the facts. The secrets behind them are in IntegrationSettings.
+    crm_connected: bool = False
+    telegram_bot_name: str | None = Field(default=None, pattern=r"^[A-Za-z]\w{4,31}$")
+
+    @property
+    def site_url(self) -> str:
+        """Where links in messages lead. The first allowed origin is the site itself."""
+        return self.allowed_origins[0].rstrip("/")
+
     @field_validator("anthropic_api_key", mode="before")
     @classmethod
     def empty_is_missing(cls, value: object) -> object:
@@ -62,6 +75,29 @@ class MessagingSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="APP_", extra="ignore")
 
     rabbitmq_url: AmqpDsn
+
+
+class IntegrationSettings(BaseSettings):
+    """Only for the worker and the bot. The webhook opens the school's whole CRM, so the API,
+    the one process that faces the internet, never gets it. Decision D50."""
+
+    # hide_input: an error in a secret must not print the secret.
+    model_config = SettingsConfigDict(
+        env_prefix="APP_", extra="ignore", env_ignore_empty=True, hide_input_in_errors=True
+    )
+
+    bitrix_webhook_url: SecretStr | None = None
+    telegram_bot_token: SecretStr | None = None
+    telegram_api_url: HttpUrl = HttpUrl("https://api.telegram.org")
+
+    @field_validator("bitrix_webhook_url")
+    @classmethod
+    def looks_like_a_webhook(cls, value: SecretStr | None) -> SecretStr | None:
+        # Plain http is only for the imitation: the name of a container has no dots.
+        address = r"(https://[\w.-]+|http://[\w-]+)(:\d+)?/rest/\d+/\w+/?"
+        if value and not re.fullmatch(address, value.get_secret_value()):
+            raise ValueError("expected https://<portal>/rest/<user id>/<code>/")
+        return value
 
 
 @lru_cache

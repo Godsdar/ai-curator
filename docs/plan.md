@@ -222,13 +222,13 @@ After the first submission the criteria of an assignment cannot be changed: othe
 | `course_applications` | course_id, full_name, email, phone, idempotency_key, crm_status, crm_deal_id, crm_error | idempotency_key is unique; one open application per course and email |
 | `telegram_links` | user_id, chat_id, linked_at | both fields are unique |
 | `telegram_link_tokens` | token_hash, user_id, expires_at, used_at | |
-| `notifications` | user_id, kind, dedupe_key, payload, scheduled_at, status, sent_at | dedupe_key is unique |
+| `notifications` | user_id, kind, dedupe_key, payload, scheduled_at, status, status_changed_at, reason | dedupe_key is unique |
 | `outbox` | topic, payload, request_id, published_at | partial index on unpublished rows |
-| `processed_events` | consumer, event_id | composite key, protects against processing twice; stage 6 (D28) |
+| `processed_events` | consumer, event_id | not created: the status of the row does the same (D53) |
 | `llm_calls` | purpose, provider, model, prompt_version, input_tokens, output_tokens, cost_usd, ttft_ms, latency_ms, status | request texts are not stored here |
 | `app_settings` | key, value, updated_by, updated_at | non-secret settings only |
 
-There are 28 tables in total. Six are missing from the diagram to keep it readable: `lesson_progress`, `telegram_link_tokens`, `outbox`, `processed_events`, `llm_calls`, `app_settings`. Tables appear stage by stage, not in a single migration.
+The plan had 28 tables, `processed_events` turned out not to be needed. Six are missing from the diagram to keep it readable: `lesson_progress`, `telegram_link_tokens`, `outbox`, `processed_events`, `llm_calls`, `app_settings`. Tables appear stage by stage, not in a single migration.
 
 ## 5. API
 
@@ -259,10 +259,10 @@ The prefix is `/api`. S: student, T: teacher of the course, A: administrator. So
 | `GET /reviews/queue`, `GET /reviews/{submission_id}` | T | 4 |
 | `POST /reviews/{submission_id}/publish` | T | 4 |
 | `GET, PUT /admin/settings/llm`, `POST /admin/settings/llm/check` | A | 5 |
-| `POST /applications` (open, rate-limited) | guest | 6 |
+| `GET /applications/courses`, `POST /applications` (open, rate-limited) | guest | 6 |
 | `GET /admin/applications`, `POST /admin/applications/{id}/retry` | A | 6 |
 | `GET, PUT /admin/settings/crm` | A | 6 |
-| `POST /me/telegram/link`, `DELETE /me/telegram` | S | 6 |
+| `GET, DELETE /me/telegram`, `POST /me/telegram/link` | S | 6 |
 | `GET /courses/{id}/analytics` | T, A | 7 |
 
 SSE events: `meta` (ids of the question and the answer), `delta` (text), `citation` (number, lesson, quote), then one of `done` (the checked text), `refusal` (reason and text), `error` (D36).
@@ -334,7 +334,7 @@ The last column matches the upper load estimate from section 1. During developme
 | **Memory is tight.** The machine has 24 GB, Docker gets about 8 GB, `gemma4:12b` takes 7.2 GB on disk and more in memory | Use the 12B model, not the 26B one (15 GB). Prometheus and Grafana go into a separate Compose profile |
 | **The local model will be slow on an ordinary VPS** without a graphics card | The VPS uses the external API; the local model is measured on a Mac, and the results say so |
 | **The local model may not keep the format** of citations and JSON | A schema in Ollama, a check in code, one retry, then a person. The failure rate is published |
-| **Bitrix24 is changing its API.** `crm.item.add` is marked as deprecated, replaced by `crm.deal.add` in REST 3.0. The documentation does not confirm that the new method filters by `originId` | Checked in stage 6 with `crm.deal.field.list`. Without a real portal we say plainly: tested only on the mock |
+| **Bitrix24 is changing its API.** `crm.item.add` is marked as deprecated, replaced by `crm.deal.add` in REST 3.0. The documentation does not confirm that the new method filters by `originId` | Stage 6 uses REST 3.0, its field list allows the filter (D51). Without a real portal we say plainly: tested only on the mock (D56) |
 | **The CRM mock behaves better than the real one** | It can respond with a delay, with an error, and with "created, but the response was lost" |
 | **De-identification is incomplete.** The name of an outsider in a submission is not recognised | We cover the school's users, emails and phones. The limitation goes into the README |
 | **A repeated paid LLM call** if the worker crashes after the model's answer but before saving it | There will be no duplicate draft, but the call is paid for twice. We accept this and count it in the metrics |

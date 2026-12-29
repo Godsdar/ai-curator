@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import { Link } from "react-router";
 import { api, type User } from "../api.ts";
 import { Alert, Field, PageTitle } from "../ui.tsx";
 
@@ -38,6 +39,8 @@ export function LoginPage({ onLogin, notice }: Props) {
           <button className="button" aria-disabled={busy}>{busy ? "Входим…" : "Войти"}</button>
         </form>
         <p className="aside">Нет доступа или забыли пароль? Обратитесь к администратору школы.</p>
+        {/* Not when the session has expired: leaving would lose the page that waits underneath. */}
+        {!notice && <p><Link to="/apply">Оставить заявку на курс</Link></p>}
       </main>
     </div>
   );

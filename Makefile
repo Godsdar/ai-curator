@@ -18,7 +18,7 @@ down:
 	docker compose down
 
 logs:
-	docker compose logs --follow api worker scheduler migrate
+	docker compose logs --follow api worker scheduler bot migrate
 
 # Ask the reference set and write backend/evals/RESULTS.md. Needs Docker and Ollama.
 # An interrupted run continues. MODEL=name measures one model, AGAIN=1 asks everything anew
