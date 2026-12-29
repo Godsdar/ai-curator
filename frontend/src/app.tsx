@@ -6,6 +6,7 @@ import { CoursePage } from "./pages/course.tsx";
 import { CoursesPage } from "./pages/courses.tsx";
 import { LessonPage } from "./pages/lesson.tsx";
 import { LoginPage } from "./pages/login.tsx";
+import { ModelsPage } from "./pages/models.tsx";
 import { UsersPage } from "./pages/users.tsx";
 import { ROLE_NAMES } from "./ui.tsx";
 
@@ -13,7 +14,7 @@ import { ROLE_NAMES } from "./ui.tsx";
 const SECTIONS: Record<Role, { path: string; name: string }[]> = {
   student: [{ path: "/courses", name: "Мои курсы" }],
   teacher: [{ path: "/courses", name: "Мои курсы" }],
-  admin: [{ path: "/users", name: "Пользователи" }, { path: "/courses", name: "Курсы" }],
+  admin: [{ path: "/users", name: "Пользователи" }, { path: "/courses", name: "Курсы" }, { path: "/models", name: "Модели" }],
 };
 
 /** A page about one object. Another address gives a new page, so nothing is left from the old one. */
@@ -48,6 +49,7 @@ function Shell() {
           <Route path="/courses/:id" element={<ById page={CoursePage} />} />
           <Route path="/lessons/:id" element={<ById page={LessonPage} />} />
           {user.role === "admin" && <Route path="/users" element={<UsersPage />} />}
+          {user.role === "admin" && <Route path="/models" element={<ModelsPage />} />}
           <Route path="*" element={<Navigate to={sections[0]!.path} replace />} />
         </Routes>
       </main>
