@@ -12,6 +12,7 @@ import app.models  # noqa: F401  see the comment there
 from app.core.config import MessagingSettings, Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
+from app.core.metrics import serve_metrics
 from app.core.process import hide_from_children
 from app.llm.models import Models
 from app.materials.processing import Sessions, mark_failed, mark_waiting, process_material
@@ -83,6 +84,7 @@ async def main() -> None:
     hide_from_children()
     settings = get_settings()
     configure_logging(settings.log_level)
+    serve_metrics(settings.metrics_port)
     stop = stop_on_signal()
     engine = create_engine(str(settings.database_url))
     sessions, policy = create_session_factory(engine), RetryPolicy()

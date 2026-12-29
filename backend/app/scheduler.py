@@ -3,18 +3,24 @@
 import asyncio
 import contextlib
 import logging
+import ssl
 import time
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 import aio_pika
+from prometheus_client import Gauge
 from sqlalchemy import delete, func, select
 
 import app.models  # noqa: F401  see the comment there
+from app.chat.models import Handoff, HandoffStatus
 from app.chat.service import recover_streaming
 from app.core.config import MessagingSettings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
+from app.core.metrics import serve_metrics
+from app.llm.models import spent_today
 from app.materials.processing import Sessions, recover_stuck
 from app.messaging import topics
 from app.messaging.broker import RetryPolicy, declare, publish
@@ -28,6 +34,23 @@ HOUSEKEEPING_SECONDS = 60.0
 PROCESSING_TOO_LONG = timedelta(minutes=30)
 QUEUED_TOO_LONG = timedelta(minutes=20)
 KEEP_PUBLISHED = timedelta(days=7)
+MEASURE_SECONDS = 15.0
+
+# Numbers about the whole school. They are here because there is exactly one scheduler.
+LAST_ROUND = Gauge(
+    "curator_scheduler_last_round_timestamp_seconds",
+    "When the scheduler last did all its work without an error",
+)
+OUTBOX_EVENTS = Gauge("curator_outbox_events", "Events waiting to be published")
+OUTBOX_AGE = Gauge("curator_outbox_oldest_seconds", "Age of the oldest event waiting")
+HANDOFFS_OPEN = Gauge("curator_handoffs_open", "Questions waiting for a teacher")
+COST_TODAY = Gauge("curator_llm_cost_today_usd", "Spent on the external model since midnight UTC")
+COST_LIMIT = Gauge("curator_llm_cost_limit_usd", "After this sum the external model is off")
+CERTIFICATE_ENDS = Gauge(
+    "curator_certificate_ends_timestamp_seconds",
+    "When the certificate of the site expires. Zero: a browser would not accept it even now",
+    ["host"],
+)
 
 
 async def publish_pending(
@@ -70,9 +93,39 @@ async def housekeeping(sessions: Sessions) -> None:
         await db.commit()
 
 
+async def measure(sessions: Sessions) -> None:
+    waiting = select(
+        func.count(), func.extract("epoch", func.now() - func.min(OutboxEvent.created_at))
+    ).where(OutboxEvent.published_at.is_(None))
+    handoffs = select(func.count(Handoff.id)).where(Handoff.status == HandoffStatus.OPEN)
+    async with sessions() as db:
+        events, age = (await db.execute(waiting)).one()
+        OUTBOX_EVENTS.set(events)
+        OUTBOX_AGE.set(age or 0)
+        HANDOFFS_OPEN.set(await db.scalar(handoffs) or 0)
+        COST_TODAY.set(float(await spent_today(db)))
+
+
+async def measure_certificate(host: str, port: int = 443) -> None:
+    """Nobody else would notice a failed renewal: Let's Encrypt stopped sending warnings."""
+    ends = 0.0
+    try:
+        async with asyncio.timeout(10):
+            _, writer = await asyncio.open_connection(host, port, ssl=True)
+        ends = ssl.cert_time_to_seconds(writer.get_extra_info("peercert")["notAfter"])
+        writer.close()
+    except OSError as exc:
+        logger.warning("the site has no valid certificate", extra={"reason": type(exc).__name__})
+    CERTIFICATE_ENDS.labels(host).set(ends)
+
+
 async def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
+    serve_metrics(settings.metrics_port)
+    COST_LIMIT.set(settings.daily_cost_limit_usd)
+    sites = map(urlsplit, settings.allowed_origins)
+    hosts = [site.hostname for site in sites if site.scheme == "https" and site.hostname]
     stop = stop_on_signal()
     engine = create_engine(str(settings.database_url))
     sessions = create_session_factory(engine)
@@ -84,14 +137,21 @@ async def main() -> None:
         for topic in topics.ALL:
             await declare(channel, topic, RetryPolicy())
         logger.info("publishing events")
-        cleaned = float("-inf")
+        cleaned = measured = float("-inf")
         waiting = False
         while not stop.is_set():
             try:
+                # Before publishing: when the broker is down, the number of events still grows.
+                if time.monotonic() - measured > MEASURE_SECONDS:
+                    await measure(sessions)
+                    measured = time.monotonic()
                 await publish_pending(sessions, lambda event: publish(channel, event))
                 if time.monotonic() - cleaned > HOUSEKEEPING_SECONDS:
                     await housekeeping(sessions)
+                    for host in hosts:
+                        await measure_certificate(host)
                     cleaned = time.monotonic()
+                LAST_ROUND.set_to_current_time()
                 if waiting:
                     logger.info("events are published again")
                 waiting = False

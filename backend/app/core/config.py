@@ -15,6 +15,8 @@ class Settings(BaseSettings):
 
     env: Literal["dev", "test", "prod"] = "prod"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # Where Prometheus reads the metrics. Without a port they are not served.
+    metrics_port: int | None = None
 
     database_url: PostgresDsn
     redis_url: RedisDsn
