@@ -2,6 +2,8 @@ import type { ComponentType } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import type { Role } from "./api.ts";
 import { AuthProvider, useAction, useAuth } from "./auth.tsx";
+import { ApplicationsPage } from "./pages/applications.tsx";
+import { ApplyPage } from "./pages/apply.tsx";
 import { CoursePage } from "./pages/course.tsx";
 import { CoursesPage } from "./pages/courses.tsx";
 import { LessonPage } from "./pages/lesson.tsx";
@@ -13,7 +15,11 @@ import { ROLE_NAMES } from "./ui.tsx";
 const SECTIONS: Record<Role, { path: string; name: string }[]> = {
   student: [{ path: "/courses", name: "Мои курсы" }],
   teacher: [{ path: "/courses", name: "Мои курсы" }],
-  admin: [{ path: "/users", name: "Пользователи" }, { path: "/courses", name: "Курсы" }],
+  admin: [
+    { path: "/users", name: "Пользователи" },
+    { path: "/courses", name: "Курсы" },
+    { path: "/applications", name: "Заявки" },
+  ],
 };
 
 /** A page about one object. Another address gives a new page, so nothing is left from the old one. */
@@ -48,6 +54,7 @@ function Shell() {
           <Route path="/courses/:id" element={<ById page={CoursePage} />} />
           <Route path="/lessons/:id" element={<ById page={LessonPage} />} />
           {user.role === "admin" && <Route path="/users" element={<UsersPage />} />}
+          {user.role === "admin" && <Route path="/applications" element={<ApplicationsPage />} />}
           <Route path="*" element={<Navigate to={sections[0]!.path} replace />} />
         </Routes>
       </main>
@@ -58,9 +65,15 @@ function Shell() {
 export function App() {
   return (
     <BrowserRouter>
-      <AuthProvider login={(onLogin, notice) => <LoginPage onLogin={onLogin} notice={notice} />}>
-        <Shell />
-      </AuthProvider>
+      <Routes>
+        {/* The only page for people without an account. */}
+        <Route path="/apply" element={<ApplyPage />} />
+        <Route path="*" element={
+          <AuthProvider login={(onLogin, notice) => <LoginPage onLogin={onLogin} notice={notice} />}>
+            <Shell />
+          </AuthProvider>
+        } />
+      </Routes>
     </BrowserRouter>
   );
 }

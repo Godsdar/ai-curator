@@ -84,7 +84,8 @@ async def retry(db: AsyncSession, application_id: uuid.UUID) -> ApplicationOut:
         update(CourseApplication)
         .where(
             CourseApplication.id == application_id,
-            CourseApplication.crm_status.in_([CrmStatus.FAILED, CrmStatus.NOT_CONNECTED]),
+            # The scheduler sends the others by itself.
+            CourseApplication.crm_status == CrmStatus.FAILED,
         )
         .values(crm_status=CrmStatus.WAITING, crm_error=None, status_changed_at=func.now())
         .returning(CourseApplication)

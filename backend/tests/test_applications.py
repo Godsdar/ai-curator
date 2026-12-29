@@ -261,8 +261,8 @@ async def test_administrator_sees_the_state_and_retries(
         codes[name] = reply.status_code
         if reply.is_success:
             assert (reply.json()["crm_status"], reply.json()["crm_error"]) == ("waiting", None)
-    assert codes == {"waiting": 409, "sent": 409, "failed": 202, "off": 202}
-    assert len(await events(db)) == before + 2
+    assert codes == {"waiting": 409, "sent": 409, "failed": 202, "off": 409}
+    assert len(await events(db)) == before + 1
     # The second click finds it waiting already.
     again = await admin.post(f"/api/admin/applications/{ids['failed']}/retry")
     assert again.status_code == 409
