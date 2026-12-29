@@ -60,7 +60,7 @@ test("an answer grows piece by piece and ends with numbered sources", async () =
   const text = encode({ name: "delta", data: { text: "Он ускоряет " } }, { name: "delta", data: { text: "поиск [1]." } });
   await answer.send(text.slice(0, 30));
   await answer.send(text.slice(30));
-  expect(document.querySelector(".prose")?.textContent).toBe("Он ускоряет поиск 1.");
+  expect(document.querySelector(".prose")?.textContent).toBe("Он ускоряет поиск1.");
   expect(screen.getByText("Пишет и сверяет с материалами…")).toBeTruthy();
   // The number is not a link yet: there is nothing to show.
   expect(screen.queryByRole("button", { name: "Источник 1" })).toBeNull();
@@ -97,7 +97,8 @@ test("a refusal says that the teacher has the question", async () => {
   open(() => [200, encode(META, { name: "refusal", data: { reason: "no_answer", text: "Ответа нет." } })]);
   await ask("Как варить борщ?");
   expect(await screen.findByText("Ответа нет.")).toBeTruthy();
-  expect(screen.getByText("Вопрос у преподавателя, ответа пока нет")).toBeTruthy();
+  // The refusal itself says so, a second line about the same would be noise.
+  expect(screen.queryByText("Вопрос у преподавателя, ответа пока нет")).toBeNull();
   expect(screen.queryByRole("button", { name: "Спросить преподавателя" })).toBeNull();
 });
 
@@ -180,4 +181,13 @@ test("a failed answer of a teacher keeps the text", async () => {
   await user.click(screen.getByRole("button", { name: "Ответить" }));
   expect((await screen.findByRole("alert")).textContent).toBe("На этот вопрос уже ответили");
   expect(screen.getByLabelText<HTMLTextAreaElement>("Ответ ученику").value).toBe("Долгий ответ");
+});
+
+test("a number in a code example is not a link to a source", async () => {
+  const text = "Берём `names[1]` из списка [1].\n\n```\nrow[1]\n```";
+  open(() => [200, encode(META, { name: "citation", data: SOURCE }, { name: "done", data: { text } })]);
+  await ask("Как взять имя?");
+  expect(await screen.findByText("names[1]")).toBeTruthy();
+  expect(screen.getByText("row[1]")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Источник 1" }).length).toBe(1);
 });

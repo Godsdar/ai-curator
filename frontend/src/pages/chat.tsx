@@ -129,6 +129,7 @@ function Conversation({ courseId }: { courseId: string }) {
           {messages.map((message) => (
             <li key={message.id} className={`said said-${message.author}`}>
               <Said message={message} question={messages.find((m) => m.id === message.reply_to_id)}
+                isRefused={messages.some((m) => m.reply_to_id === message.id && m.status === "refused")}
                 onRetry={busy ? undefined : ask} onHandoff={(id) => change(id, () => ({ handoff: "open" }))} />
             </li>
           ))}
@@ -144,17 +145,19 @@ interface SaidProps {
   message: Message;
   /** The one this message answers. */
   question: Message | undefined;
+  /** The curator's answer below already says that the teacher has the question. */
+  isRefused: boolean;
   onRetry: ((text: string) => Promise<boolean>) | undefined;
   onHandoff: (questionId: string) => void;
 }
 
-function Said({ message, question, onRetry, onHandoff }: SaidProps) {
+function Said({ message, question, isRefused, onRetry, onHandoff }: SaidProps) {
   const { author, status, content } = message;
   if (author === "student") {
     return (
       <>
         <p className="question">{content}</p>
-        {message.handoff === "open" && <p className="note">Вопрос у преподавателя, ответа пока нет</p>}
+        {message.handoff === "open" && !isRefused && <p className="note">Вопрос у преподавателя, ответа пока нет</p>}
         {message.handoff === "closed" && <p className="note">Преподаватель закрыл вопрос без ответа</p>}
       </>
     );

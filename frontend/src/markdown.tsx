@@ -8,14 +8,14 @@ const CODE = /(```[\s\S]*?```|`[^`\n]*`)/;
 
 interface Props {
   children: string;
-  /** Turns [1] into a button that shows the source. */
+  /** Turns [1] into a button that shows the source. It stands right after the word, like a footnote. */
   cite?: (marker: number) => ReactNode;
 }
 
 /** Text written by a teacher or the curator. HTML in it is shown as text, dangerous links are removed. */
 export function Text({ children, cite }: Props) {
   const source = cite
-    ? children.split(CODE).map((part, i) => (i % 2 ? part : part.replace(/\[(\d+)\]/g, `[$1](${CITE}$1)`))).join("")
+    ? children.split(CODE).map((part, i) => (i % 2 ? part : part.replace(/[ \t]*\[(\d+)\]/g, `[$1](${CITE}$1)`))).join("")
     : children;
   return (
     <div className="prose">
