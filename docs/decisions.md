@@ -261,3 +261,59 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Options.** `zipfile` in the API; no check of the content before the queue.
 - **Why.** A 20 MB archive can list 400,000 files. Ten such uploads at once took the API to 1,318 MB and slowed the health check to 1.06 seconds. Now the same test peaks at 285 MB and 0.02 seconds.
 - **Downsides.** An archive that only contains these bytes passes the check. The worker then marks it as a broken file.
+
+# Stage 3 (29 December 2026)
+
+## D33. The version of the index is computed, not stored
+
+- **Decision.** `courses.index_version` from the plan does not exist. The version is an MD5 of the ready files of published lessons: their ids, the time of the last status change and the lesson titles.
+- **Options.** A counter in `courses` that every change increments.
+- **Why.** Publishing a lesson, hiding it, renaming it, replacing a file and deleting one all change what the search can see. A counter has to be incremented in each of these places, and the one that is forgotten serves old answers for a day.
+- **Downsides.** One more query per question, over the files of one course.
+- **Old files.** Migration 0003 deletes the fragments made in stage 2 and sends their files through the queue again, because the vector column cannot be empty.
+
+## D34. Personal data is replaced, not deleted, before the external API
+
+- **Decision.** Emails, phone numbers, @usernames and the names of the school's users become `[ПОЧТА_1]`, `[ИМЯ_1]` and so on. The same value gets the same number, and the answer gets the real values back. The adapter for Claude cannot be created without this wrapper. Names are found in every grammatical case with `pymorphy3`.
+- **Options.** A model that recognises names; deleting the data; trusting the prompt.
+- **Why.** The list of the school's users is known exactly, and a dictionary is predictable and testable. A model for recognising names is another gigabyte of memory and makes its own mistakes. After deletion a sentence such as "explain it to …" loses its meaning.
+- **Why a new library.** Russian names change their endings: "Мороз, Мороза, Морозу". Without a dictionary only one form would be found.
+- **Downsides.** The name of a person who is not a user of the school is not recognised. A surname that is also an ordinary word, such as "мороз", is hidden only when it is written with a capital letter. Checked by intercepting the HTTP request in a test.
+
+## D35. An external model that refuses is not replaced by another one
+
+- **Decision.** Any end of an answer other than the normal one counts as a failure: a refusal of the safety system, a cut by length, a broken schema. The student sees an error and can ask the teacher. The API can pass such requests to another model by itself (`fallbacks`), and this is not used.
+- **Options.** Server-side fallbacks; showing the part that has arrived.
+- **Why.** The evaluation compares named models. An answer that silently came from another one would spoil both the comparison and the cost log. Questions about a course rarely trigger the safety system, and a person is already behind it.
+- **Downsides.** Such a question waits for the teacher instead of getting an answer at once.
+
+## D36. An answer is a stream in response to a POST
+
+- **Decision.** `POST /threads/{id}/messages` responds with server-sent events: `meta`, `delta`, `citation`, then one of `done`, `refusal`, `error`. The page reads them with `fetch`.
+- **Options.** `EventSource` with a separate GET; WebSocket.
+- **Why.** `EventSource` cannot send a body, so the question would travel in the address and end up in logs. It also reconnects by itself and would ask the model again. A WebSocket is two-way, and nothing here needs that.
+- **A closed page.** It stops the model, and the message becomes "interrupted". If the answer has been saved already, it stays. If the server dies, the scheduler marks the message after 10 minutes.
+- **Nginx.** The location with buffering off must be nested inside `/api/`: a separate one with a regular expression is ignored because of `^~`. Checked with a real model: an answer came in 81 pieces.
+- **Downsides.** Reading the stream takes 15 lines of our own code. A cut connection means asking again: the stream does not continue from the middle.
+
+## D37. A finished answer is cached by everything the model saw
+
+- **Decision.** The key in Redis is a hash of the full prompt, the model and the version of the index. An answer lives for a day. Refusals are not cached.
+- **Options.** The text of the question as the key; no cache.
+- **Why.** The prompt includes the fragments and the conversation, so an answer can never come from another course or another context. The version is needed on top: a file replaced by an identical one gives the same prompt, but the cached links would point at deleted rows.
+- **Downsides.** Only a question repeated word for word hits the cache. The share of hits is unknown until real students appear. Redis holds texts of answers for a day.
+
+## D38. No vector index: the slow part is elsewhere
+
+- **Measured.** 10,000 fragments in one course, 50 searches, Apple M4 Pro: p50 103 ms, p95 129 ms. For 1,000 fragments: 11 and 13 ms. The command is `python -m evals.search_speed` in `backend/`.
+- **Decision.** HNSW is not added, although the threshold of 100 ms from D6 is slightly exceeded.
+- **Why.** Comparing all the vectors takes 28 ms of it. The rest is ranking by words, and a vector index would not make it faster. The texts in the test are shuffled words of the demo course, so a question matches almost every fragment, which is worse than in life. And 100 ms is little next to the seconds the model takes.
+- **Downsides.** A course with tens of thousands of fragments will need another look, first of all at the ranking by words.
+
+## D39. A failure is not a refusal
+
+- **Decision.** If the model is unavailable, the question does **not** go to the teacher by itself. The student sees an error with two buttons: ask again and ask the teacher. The teacher gets a question automatically only when the materials have no answer.
+- **Options.** Hand over everything that was not answered.
+- **Why.** An hour without a model would fill the teacher's list with questions the curator can answer an hour later.
+- **Also.** The same button is under every answer: the curator may have found the wrong fragment, and only the student can tell.
+- **Downsides.** A student who closes the page after an error stays without an answer.

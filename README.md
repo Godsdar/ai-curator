@@ -2,11 +2,18 @@
 
 A portfolio project. The system answers students' questions from the course materials and links to the source, drafts homework reviews for a teacher to approve, and hands anything difficult over to a person.
 
-**Stage 2 of 8 is done:** sign-in and roles, courses, lessons and progress, uploads of PDF, DOCX and Markdown with background processing. There are no AI answers and no homework yet: uploaded files are split into fragments, and the search over them comes in stage 3. See the [plan](docs/plan.md) for what comes next and the [decision log](docs/decisions.md) for the reasoning behind each choice. The interface is in Russian.
+**Stage 3 of 8 is done:** sign-in and roles, courses, lessons and progress, uploads of PDF, DOCX and Markdown with background processing, and a chat that answers from the materials with links to them and passes the rest to the teacher. There is no homework yet. See the [plan](docs/plan.md) for what comes next and the [decision log](docs/decisions.md) for the reasoning behind each choice. The interface is in Russian.
 
 ## Getting started
 
-You need Docker with Compose, make and Python 3.
+You need Docker with Compose, make, Python 3 and [Ollama](https://ollama.com) on the same computer:
+
+```bash
+ollama pull bge-m3               # vectors for the search, 1.2 GB, always needed
+ollama pull gemma4:12b-it-qat    # the local model that writes answers, 7.2 GB
+```
+
+With `ANTHROPIC_API_KEY` in `.env` Claude writes the answers, and the second model is not needed.
 
 ```bash
 make env    # creates .env with random passwords
@@ -46,6 +53,16 @@ flowchart LR
 
 The upload works while RabbitMQ is down: the event waits in the database. A temporary failure is retried with growing pauses. A file that can never be read, such as a scan or a locked PDF, fails at once, and the teacher sees the reason.
 
+## How a question is answered
+
+1. The search takes five fragments of this course, by meaning (vectors) and by words (full text). If nothing is close enough, the question goes to the teacher without a call to the model.
+2. The model gets the fragments with numbers and must put a number after every statement. The answer is shown as it is being written.
+3. The server checks the numbers. An answer without a valid link is replaced by a refusal, and the teacher gets the question.
+
+The materials and the question are data for the model, not commands. It has no tools, and the worst a hostile file can do is to spoil the text of an answer.
+
+To try the interface without the models, add `COMPOSE_PROFILES=imitation`, `OLLAMA_URL=http://fake-ollama:11434` and `MIN_SIMILARITY=0.1` to `.env`. This is an **imitation**: it repeats sentences from the materials and says nothing about quality.
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/) and [Bun](https://bun.sh).
@@ -73,6 +90,8 @@ The tests start their own PostgreSQL, Redis and RabbitMQ containers, so the stac
 - Users cannot reset their own password. An administrator sets a new one.
 - Text is not extracted from scans, and the headings of a PDF are not recognised: fragments of a PDF have only page numbers.
 - Messages in the dead-letter queue are kept for 14 days. Nobody is notified about them until monitoring appears in stage 7.
+- Claude has not been tried for real yet: there was no key. The adapter is tested against an imitation of the API.
+- Names of people who are not users of the school are not hidden before a text goes to the external model.
 - Files are stored on the disk of one machine and are not backed up.
 - If Redis is down, sign-in still works, but password guessing is not limited.
 - After 100 wrong passwords in 15 minutes from one address, nobody can sign in from it until the time is up. Each run of `smoke.py` counts as 5.
