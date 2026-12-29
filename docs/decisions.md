@@ -261,3 +261,69 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Options.** `zipfile` in the API; no check of the content before the queue.
 - **Why.** A 20 MB archive can list 400,000 files. Ten such uploads at once took the API to 1,318 MB and slowed the health check to 1.06 seconds. Now the same test peaks at 285 MB and 0.02 seconds.
 - **Downsides.** An archive that only contains these bytes passes the check. The worker then marks it as a broken file.
+
+# Stage 6 (29 December 2026)
+
+There is no Bitrix24 portal and no Telegram bot in this project. Everything below was checked only against the imitations in `backend/mocks/`, which were written from the documentation. D56 lists what that leaves open.
+
+## D50. Secrets of the integrations live in two processes
+
+- **Decision.** The webhook address is in the environment of `worker` only, the bot token in `worker` and `bot`. The API gets two facts instead: whether the CRM is connected and the name of the bot. Compose derives them from the same variables.
+- **Options.** One set of settings for all processes; an encrypted secret in the database that an administrator can edit.
+- **Why.** The API is the process that talks to strangers, and it needs neither secret. An editable secret would need a key, which is again a secret in the environment.
+- **What leaked at first.** `httpx` writes the full address of every request to the log at the `INFO` level, and both secrets are parts of an address. Its logger is now raised to `WARNING`, our errors carry a code and not the address, and tests search the log for both secrets.
+- **Downsides.** Connecting a CRM means editing `.env` and restarting. Compose cannot demand the name of the bot only when there is a token, so a forgotten name hides the feature and is reported in the log of `bot`.
+
+## D51. Bitrix24: REST 3.0, with one method from the previous version
+
+- **Decision.** Deals and contacts go through `crm.deal.list`, `crm.deal.add` and `crm.contact.add` of [REST 3.0](https://apidocs.bitrix24.com/api-reference/rest-v3.html). A person is searched by email, then by phone, with `crm.duplicate.findbycomm` of the previous version, because 3.0 has no such method.
+- **Options.** Only the previous version; the universal `crm.item.*`.
+- **Why.** The documentation marks the old `crm.deal.*`, `crm.contact.*` and `crm.item.*` as deprecated in favour of 3.0. It also lists `originId` among the [fields a deal can be filtered by](https://apidocs.bitrix24.com/api-reference/crm/rest-v3/items/fields-deal.html), which closes the question from the plan on paper.
+- **Two protections against a second deal.** First the search by our own number, under a row lock. Second, the documented `Idempotency-Key` header, equal to the application number: for 24 hours a repeat returns the first answer. The documentation says that two simultaneous requests with one key may both run, so the key alone is not enough.
+- **Timeout.** We wait 65 seconds. Bitrix24 [stops a request after 60](https://apidocs.bitrix24.com/limits.html). If we gave up earlier, a deal could appear after our next search.
+- **Pace.** Half a second between requests. The documented limit drains by two requests a second, so `QUERY_LIMIT_EXCEEDED` can only come from the school's other integrations. It is a temporary error.
+- **Errors.** Temporary: limits, 5xx, no answer, an answer we do not understand. The queue repeats them. Permanent: a wrong webhook, missing rights, wrong settings, refused fields. They stop at once with a code that the interface explains. Names come from the [table of errors](https://apidocs.bitrix24.com/error-codes.html).
+- **A form is a text from a stranger.** An existing contact is never changed: anyone can type someone else's email. Square brackets are replaced in the comment, because [comments of a deal](https://apidocs.bitrix24.com/api-reference/crm/rest-v3/items/fields-deal.html) support BB codes and could show a disguised link to a manager.
+- **Downsides.** The search returns only deals that the owner of the webhook may see. Without that right, or if the search lags by more than 24 hours, a second deal is possible. With two workers one new person who applies for two courses at once can get two contacts.
+
+## D52. A repeated application looks the same as the first one
+
+- **Decision.** The answer is always an empty 204. A partial unique index allows one open application per course and email. An application is closed when its deal is over 30 days old and the same person applies again.
+- **Options.** "You have already applied"; one application forever.
+- **Why.** Such an answer would tell a stranger who is interested in which course. Someone who comes back in half a year is a new deal, not a double click.
+- **The same key with another person or course** gets 409. Saying "accepted" there would lose an application.
+- **Personal data.** The queue carries only the number of the application. The log has no names, emails or phones, and neither do the error texts of the CRM, which may repeat them.
+- **Downsides.** A person who corrects a typo in the phone and sends the form again changes nothing: the first phone stays. 30 applications per hour from one address may be too few for an open day at a school. Old applications are not deleted, and the text of the consent has not been seen by a lawyer.
+
+## D53. A lock during the call, and still no table of processed events
+
+- **Decision.** The handlers of `crm.create_deal` and `notifications.send` lock their row, call the outside system, save the new status and only then commit. `processed_events` from the plan is not created, although D28 expected it here.
+- **Options.** Store the id of every handled event; mark the row "sending" and commit before the call.
+- **Why.** Such a record would be committed at the same moment as the status, so it closes exactly the same window and nothing more. The status also covers what the table does not: two different events about one row, which the scheduler creates on purpose (D29). A mark before the call needs someone who removes it after a crash. A lock disappears by itself.
+- **When the table would be needed.** For a handler that changes data without a row of its own to look at, such as a counter.
+- **Downsides.** One database connection per topic is held during a slow call. That is acceptable in the worker, which takes one message at a time, and is not done in the API. A repeated form does not wait for the lock, a test checks it.
+
+## D54. The bot asks Telegram for messages
+
+- **Decision.** Long polling in a separate process. The address contains a random token of 32 bytes, the database holds its SHA-256 hash for 15 minutes. It works once, and only the latest one works. One account has one chat, and one chat has one account.
+- **Options.** A webhook; signing in through Telegram.
+- **Why.** A webhook needs a public HTTPS address, and polling works on any computer. `getUpdates` keeps a message until a higher `offset` confirms it, so the bot confirms only what it has handled: a stopped database does not lose `/start`.
+- **A chat of another account** is refused with advice to send `/stop`. Silently moving it would let a borrowed phone take over the notifications.
+- **Groups are ignored.** Everyone in a group would read what a teacher answers to one student.
+- **Downsides.** Only one `bot` process may run. A person who forwards the address within 15 minutes gives the notifications away; the first message of the bot tells how to disconnect.
+
+## D55. A notification is sent at least once
+
+- **Decision.** `notify()` saves a row together with its cause. Once a minute the scheduler puts due rows into the queue, the worker sends them. The text is plain, without `parse_mode`, so markup from a student or a teacher stays a text. At most 200 characters of an answer leave the school, the rest is behind the link.
+- **The window that remains.** If the worker dies, or the answer of Telegram is lost, after the message was taken and before the status was saved, the student gets it twice. [`sendMessage`](https://core.telegram.org/bots/api#sendmessage) has no key against repeats. The other choice is to lose the message, and a repeat is better.
+- **429.** The row returns to the scheduler for the time in `retry_after`, and the client sends nothing to anyone until then.
+- **403.** The person has blocked the bot: the link is removed and the message is skipped.
+- **Nobody to send to.** Without a linked chat the row is marked as skipped. Kept rows would arrive all at once on the day of connecting. A reminder that is late for its deadline is skipped too.
+- **Downsides.** Up to a minute of delay. A message waiting between attempts of the queue does not overtake or wait for others, so the order is not guaranteed. All three kinds are on or off together.
+
+## D56. What the imitations cannot prove
+
+- **Bitrix24.** Whether a new deal is found by `originId` at once; how phones are compared (we search for three usual spellings); the exact answer when nothing is found; which codes come for missing rights; that a real portal accepts our contact with an email and a phone in one request.
+- **Telegram.** The [documentation](https://core.telegram.org/bots/api) describes `retry_after`, but not the codes 400, 401, 403 and 409. Their meaning here is common practice.
+- **Decision.** The code treats what it does not recognise carefully: an unknown refusal of the CRM stops and is shown to the administrator, an unknown answer is repeated.
+- **Check.** A free portal or a test bot. The first things to look at are `crm.deal.list` right after `crm.deal.add`, and a phone typed as 8 900.
