@@ -28,7 +28,8 @@ def wilson(hits: int, of: int) -> tuple[float, float]:
     p, z2 = hits / of, z * z
     middle = p + z2 / (2 * of)
     margin = z * math.sqrt(p * (1 - p) / of + z2 / (4 * of * of))
-    return (middle - margin) / (1 + z2 / of), (middle + margin) / (1 + z2 / of)
+    # Without max() rounding gives a tiny negative number for 0 hits, printed as -0%.
+    return max(0.0, (middle - margin) / (1 + z2 / of)), (middle + margin) / (1 + z2 / of)
 
 
 def percentile(values: Sequence[float], percent: int) -> float:
