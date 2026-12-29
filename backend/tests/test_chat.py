@@ -21,46 +21,14 @@ from app.chat.service import recover_streaming
 from app.core.config import Settings
 from app.courses.models import Lesson, enrollments
 from app.llm.tables import LlmCall
-from app.materials.models import Chunk, Kind, Material, Status
+from app.materials.models import Chunk, Material, Status
 from app.users.models import Role
-from mocks.ollama import FakeOllama, embed
+from mocks.ollama import FakeOllama
 from tests.conftest import Login, MakeUser
-from tests.school import Class, make_class
+from tests.school import Class, add_material, make_class
 
 INDEX = "Индекс ускоряет поиск строк в таблице. За это платят местом на диске."
 VACUUM = "Команда VACUUM убирает мёртвые версии строк."
-
-
-async def add_material(
-    db: AsyncSession, lesson: Lesson, *texts: str, heading: str = "Раздел"
-) -> Material:
-    material = Material(
-        course_id=lesson.course_id,
-        lesson_id=lesson.id,
-        original_name="m.md",
-        kind=Kind.MARKDOWN,
-        size_bytes=1,
-        sha256=uuid.uuid4().bytes * 2,
-        storage_key=uuid.uuid4().hex,
-        status=Status.READY,
-    )
-    db.add(material)
-    await db.flush()
-    db.add_all(
-        Chunk(
-            material_id=material.id,
-            lesson_id=lesson.id,
-            course_id=lesson.course_id,
-            ordinal=number,
-            text=text,
-            heading_path=[heading],
-            embedding=embed(text),
-            embedding_model="bge-m3",
-        )
-        for number, text in enumerate(texts, 1)
-    )
-    await db.commit()
-    return material
 
 
 @dataclass
@@ -258,6 +226,11 @@ async def test_next_question_remembers_the_conversation(chat: Chat, llm: FakeOll
     assert "Индекс ускоряет поиск строк в таблице [1]." in llm.prompts[1]
     # The first question had nothing to remember.
     assert "<беседа>" not in llm.prompts[0]
+    # No word of this one is in the materials, the question before it tells what to look for.
+    # So the search finds something and the model is asked. The imitation has no answer to it.
+    reply = await chat.ask("Почему так?")
+    assert reply.data("refusal")["reason"] == "no_answer"
+    assert len(llm.prompts) == 3
 
 
 async def test_same_question_is_answered_from_the_cache_until_materials_change(
@@ -275,6 +248,32 @@ async def test_same_question_is_answered_from_the_cache_until_materials_change(
 
     await add_material(db, mine.lesson, "Индекс занимает место.")
     await ask_in_new_thread()
+    assert len(llm.prompts) == 2
+
+
+async def test_cached_answer_does_not_point_at_a_replaced_file(
+    chat: Chat, mine: Class, db: AsyncSession
+) -> None:
+    await chat.ask("Что ускоряет индекс?")
+    await db.execute(delete(Material).where(Material.status == Status.READY))
+    new = await add_material(db, mine.lesson, INDEX, VACUUM)
+    # The text is the same to the letter, but the fragments are other rows.
+    thread = await chat.client.post(f"/api/courses/{mine.course.id}/threads")
+    reply = await Chat(chat.client, thread.json()["id"]).ask("Что ускоряет индекс?")
+    assert reply.names()[-1] == "done"
+    alive = select(Citation).join(Chunk, Chunk.id == Citation.chunk_id)
+    assert len((await db.scalars(alive.where(Chunk.material_id == new.id))).all()) == 1
+
+
+async def test_another_model_answers_itself(
+    chat: Chat, mine: Class, llm: FakeOllama, app: FastAPI, db: AsyncSession
+) -> None:
+    await chat.ask("Что ускоряет индекс?")
+    app.state.models._settings = app.state.models._settings.model_copy(
+        update={"ollama_models": ["another-model"]}
+    )
+    thread = await chat.client.post(f"/api/courses/{mine.course.id}/threads")
+    await Chat(chat.client, thread.json()["id"]).ask("Что ускоряет индекс?")
     assert len(llm.prompts) == 2
 
 
@@ -359,6 +358,30 @@ async def test_closed_page_does_not_leave_an_endless_answer(
     # The call is logged even though nobody saw the end of the answer.
     statuses = await db.scalars(select(LlmCall.status).order_by(LlmCall.created_at))
     assert statuses.all() == ["ok", "error"]
+
+
+async def test_page_closed_after_saving_does_not_erase_the_answer(
+    chat: Chat, mine: Class, app: FastAPI, settings: Settings, db: AsyncSession
+) -> None:
+    await chat.ask("Что ускоряет индекс?")
+    row = await db.scalar(select(ChatMessage).where(ChatMessage.reply_to_id.is_not(None)))
+    assert row is not None
+    assert row.reply_to_id is not None
+    row.status = MessageStatus.STREAMING
+    await db.execute(delete(Citation))
+    await db.commit()
+    state = app.state
+    answering = Answering(state.session_factory, state.redis, state.models, settings)
+    question = Question(
+        row.reply_to_id, row.id, mine.course.id, mine.student_id, "Что ускоряет индекс?", []
+    )
+    events = answering.run(question)
+    async for event in events:
+        if event.name == "citation":
+            break
+    await events.aclose()  # type: ignore[attr-defined]
+    await db.refresh(row)
+    assert (row.status, bool(row.content)) == (MessageStatus.COMPLETE, True)
 
 
 async def test_answer_lost_with_the_server_is_found_later(

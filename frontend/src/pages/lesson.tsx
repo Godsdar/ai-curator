@@ -45,6 +45,7 @@ function Reading({ lesson, onSaved }: Props) {
   return (
     <>
       {lesson.body_md ? <Text>{lesson.body_md}</Text> : <p className="empty">В уроке пока нет текста.</p>}
+      <p>Что-то непонятно? <Link to={`/courses/${lesson.course_id}/chat`}>Спросите куратора</Link>.</p>
       <Homework lessonId={lesson.id} />
       <div className="actions finish">
         <p role="status">{lesson.completed && <span className="done">Урок пройден</span>}</p>
