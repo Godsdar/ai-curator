@@ -106,6 +106,17 @@ async def test_teachers_answer_reaches_the_student(
     assert len(text) < 400
     assert await stand.states() == [("sent", None)]
 
+    # An answer to another question is another message.
+    other = await make_class(db, make_user, "b")
+    db.add(TelegramLink(user_id=other.student_id, chat_id=43))
+    await db.commit()
+    teacher = await login(other.teacher)
+    path = f"/api/handoffs/{other.ids['handoff_id']}/answer"
+    assert (await teacher.post(path, json={"text": "Да"})).status_code == 204
+    assert await stand.queue() == 1
+    await stand.send()
+    assert [chat_id for chat_id, _ in stand.fake.sent] == [42, 43]
+
 
 async def test_same_key_twice_is_one_message(stand: Stand) -> None:
     await asyncio.gather(*(stand.notify() for _ in range(5)))

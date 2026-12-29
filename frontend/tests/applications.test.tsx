@@ -86,6 +86,12 @@ test("the same form keeps its key, a changed one gets a new key", async () => {
 test("two quick clicks send one application", async () => {
   at("/apply");
   serve({ "GET /api/applications/courses": open, "POST /api/applications": () => [204] });
+  // The answer comes after the second click, as in life.
+  const instant = globalThis.fetch;
+  globalThis.fetch = (async (...request: Parameters<typeof fetch>) => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return instant(...request);
+  }) as typeof fetch;
   render(<App />);
   const actor = userEvent.setup();
   await fillIn(actor);
