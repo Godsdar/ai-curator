@@ -44,13 +44,15 @@ async def test_rare_term_is_found_even_if_its_vector_is_the_furthest(
 
 
 async def test_found_by_both_searches_goes_first(db: AsyncSession, mine: Class) -> None:
-    await add_material(db, mine.lesson, "Индекс и таблица.", "Индекс и план.", "Команда VACUUM.")
+    await add_material(
+        db, mine.lesson, "Индекс и таблица.", "Индекс: план с индексом.", "Команда VACUUM."
+    )
     await place(db, "Индекс и таблица.", 0.5, 1)
-    await place(db, "Индекс и план.", 0.9, 0.1)
+    await place(db, "Индекс: план с индексом.", 0.9, 0.1)
     await place(db, "Команда VACUUM.", 1)
     found = [f.text for f in await find(db, mine, "индекс", 1)]
-    # The closest vector alone is worth less than the second place in both lists.
-    assert found == ["Индекс и план.", "Индекс и таблица.", "Команда VACUUM."]
+    # The first by words and the second by meaning. The closest vector alone is worth less.
+    assert found == ["Индекс: план с индексом.", "Индекс и таблица.", "Команда VACUUM."]
 
 
 async def test_vectors_of_another_model_are_not_compared(db: AsyncSession, mine: Class) -> None:
