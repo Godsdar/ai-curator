@@ -52,6 +52,9 @@ if not target.exists():
     # O_EXCL: the file is created only if it does not exist. 0600: only the owner can read it.
     with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
         file.write(example)
+    if domain:
+        # Otherwise Docker creates it for root, and the owner cannot take the copies away.
+        (root / "backups").mkdir(exist_ok=True)
     print("Created .env. " + ("Now run: make deploy" if domain else
                               "The demo users' password is DEMO_PASSWORD in that file"))
     sys.exit()

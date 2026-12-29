@@ -74,6 +74,7 @@ def test_new_settings_of_a_server_are_accepted(server: Server) -> None:
         ("COMPOSE_PROFILES", "monitoring"),
         ("OLLAMA_URL", "http://fake-ollama:11434"),
         ("BACKUP_KEEP", "0"),
+        ("BACKUP_DIR", "/no/such/folder"),
         ("DAILY_COST_LIMIT_USD", ""),
         ("MIN_SIMILARITY", None),
     ],

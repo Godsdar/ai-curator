@@ -66,6 +66,10 @@ need("fake" not in value("OLLAMA_URL"), "OLLAMA_URL points to the imitation of t
 need("ollama" in profiles or value("OLLAMA_URL") != "http://ollama:11434",
      "OLLAMA_URL needs the profile ollama in COMPOSE_PROFILES")
 
+backups = ROOT / value("BACKUP_DIR")
+need(value("BACKUP_DIR") and backups.is_dir(),
+     f"BACKUP_DIR does not exist. Docker would create it for root, and you could not take the "
+     f"copies to another computer. Run: mkdir -p {backups}")
 need(re.fullmatch(r"[1-9]\d*", value("BACKUP_KEEP")), "BACKUP_KEEP must be a number above zero")
 need(re.fullmatch(r"\d+(\.\d+)?", value("DAILY_COST_LIMIT_USD")),
      "DAILY_COST_LIMIT_USD must be a number: without it the bill has no limit")
