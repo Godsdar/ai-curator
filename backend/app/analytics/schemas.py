@@ -19,6 +19,23 @@ class QuestionStats(BaseModel):
     teacher_median_minutes: int | None
 
 
+class HomeworkStats(BaseModel):
+    """Works submitted in the period, and how far the teachers moved from the drafts."""
+
+    submitted: int
+    # Regardless of the period, like the questions.
+    waiting: int
+    reviewed: int
+    # Of the reviewed ones: the teacher had no draft on the screen.
+    without_draft: int
+    # Criteria that have both scores, of the model and of the teacher.
+    scores: int
+    scores_kept: int
+    # The mean distance between the two scores, in percent of the maximum.
+    mean_correction_percent: int | None
+    median_hours: int | None
+
+
 class LessonStats(BaseModel):
     id: uuid.UUID
     position: int
@@ -32,4 +49,5 @@ class CourseAnalytics(BaseModel):
     days: int
     students: int
     questions: QuestionStats
+    homework: HomeworkStats
     lessons: list[LessonStats]

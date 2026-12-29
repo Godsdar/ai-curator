@@ -46,12 +46,41 @@ def repeat_the_best_fragment(prompt: str) -> str:
     return re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0].rstrip(".") + f" [{-number}]."
 
 
+def review_the_work(prompt: str) -> str:
+    """A draft of a review: the more words of a criterion are in the work, the higher the score."""
+    work = prompt.partition("<работа>\n")[2].rpartition("\n</работа>")[0]
+    first_sentence = re.split(r"(?<=[.!?])\s", work.strip(), maxsplit=1)[0]
+    draft: dict[str, Any] = {"commands_in_work": False}
+    criteria = re.findall(
+        r'<критерий номер="(\d+)" максимум="(\d+)" название="([^"]*)">(.*?)</критерий>',
+        prompt,
+        re.DOTALL,
+    )
+    for number, max_score, title, description in criteria:
+        expected = stems(f"{title} {description}")
+        found = expected & stems(work)
+        score = round(int(max_score) * len(found) / max(1, len(expected)))
+        draft[f"criterion_{number}"] = {
+            "quote": first_sentence[:200] if found else "",
+            "comment": f"Имитация проверки: совпало слов {len(found)} из {len(expected)}.",
+            "score": score,
+        }
+    return json.dumps(draft, ensure_ascii=False)
+
+
+def answer_by_default(prompt: str) -> str:
+    is_review = "<критерии>" in prompt
+    return review_the_work(prompt) if is_review else repeat_the_best_fragment(prompt)
+
+
 class FakeOllama:
     def __init__(self) -> None:
-        # What a test expects from the model. By default it repeats the materials.
-        self.reply: Reply = repeat_the_best_fragment
+        # What a test expects from the model. By default it repeats the materials or reviews a work.
+        self.reply: Reply = answer_by_default
         self.is_down = False
         self.prompts: list[str] = []
+        # The JSON schema of every request, None for an ordinary answer.
+        self.schemas: list[Any] = []
         self.embedded: list[str] = []
         self.app = FastAPI(title="Imitation of Ollama", docs_url=None, redoc_url=None)
         self.app.post("/api/embed")(self._embed)
@@ -75,6 +104,7 @@ class FakeOllama:
         body = await request.json()
         prompt: str = body["messages"][-1]["content"]
         self.prompts.append(prompt)
+        self.schemas.append(body.get("format"))
         return StreamingResponse(
             self._lines(self.reply(prompt), len(prompt) // 4), media_type="application/x-ndjson"
         )

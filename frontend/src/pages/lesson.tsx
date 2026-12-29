@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, type Lesson } from "../api.ts";
+import { Assignments } from "../assignments.tsx";
 import { useAction, useAuth } from "../auth.tsx";
+import { Homework } from "../homework.tsx";
 import { useLoad } from "../load.ts";
 import { Text } from "../markdown.tsx";
 import { Materials } from "../materials.tsx";
@@ -44,6 +46,7 @@ function Reading({ lesson, onSaved }: Props) {
     <>
       {lesson.body_md ? <Text>{lesson.body_md}</Text> : <p className="empty">В уроке пока нет текста.</p>}
       <p>Что-то непонятно? <Link to={`/courses/${lesson.course_id}/chat`}>Спросите куратора</Link>.</p>
+      <Homework lessonId={lesson.id} />
       <div className="actions finish">
         <p role="status">{lesson.completed && <span className="done">Урок пройден</span>}</p>
         <button type="button" className={lesson.completed ? "button-outlined" : "button"} aria-disabled={busy}
@@ -86,6 +89,7 @@ function Editing({ lesson, onSaved }: Props) {
           </details>
         )}
       </section>
+      <Assignments lessonId={lesson.id} />
     </>
   );
 }

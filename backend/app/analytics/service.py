@@ -9,7 +9,7 @@ from sqlalchemy import extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.analytics.schemas import CourseAnalytics, LessonStats, QuestionStats
+from app.analytics.schemas import CourseAnalytics, HomeworkStats, LessonStats, QuestionStats
 from app.chat.models import (
     Author,
     ChatMessage,
@@ -21,6 +21,15 @@ from app.chat.models import (
     Thread,
 )
 from app.courses.models import Course, Lesson, LessonProgress, enrollments
+from app.homework.models import (
+    Assignment,
+    CriterionRow,
+    Review,
+    ReviewDraftItem,
+    ReviewItem,
+    Submission,
+    WorkStatus,
+)
 
 
 async def analyse(db: AsyncSession, course: Course, days: int) -> CourseAnalytics:
@@ -29,6 +38,7 @@ async def analyse(db: AsyncSession, course: Course, days: int) -> CourseAnalytic
         days=days,
         students=await db.scalar(students) or 0,
         questions=await _questions(db, course, days),
+        homework=await _homework(db, course, days),
         lessons=await _lessons(db, course, days),
     )
 
@@ -79,6 +89,55 @@ async def _questions(db: AsyncSession, course: Course, days: int) -> QuestionSta
         unanswered=unanswered,
         waiting=await db.scalar(waiting) or 0,
         teacher_median_minutes=None if teacher_minutes is None else round(teacher_minutes),
+    )
+
+
+async def _homework(db: AsyncSession, course: Course, days: int) -> HomeworkStats:
+    works = (
+        select(func.count(Submission.id))
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .join(Lesson, Lesson.id == Assignment.lesson_id)
+        .where(Lesson.course_id == course.id)
+    )
+    recent = works.where(Submission.submitted_at >= func.now() - timedelta(days=days))
+    hours = extract("epoch", Review.published_at - Submission.submitted_at) / 3600
+    reviewed, with_draft, median = (
+        await db.execute(
+            recent.join(Review, Review.submission_id == Submission.id).with_only_columns(
+                func.count(Review.id),
+                func.count(Review.draft_id),
+                func.percentile_cont(0.5).within_group(hours),
+            )
+        )
+    ).one()
+    # Only drafts the teacher has seen: otherwise an equal score is a coincidence.
+    distance = func.abs(ReviewItem.score - ReviewDraftItem.score)
+    scores, kept, correction = (
+        await db.execute(
+            recent.join(Review, Review.submission_id == Submission.id)
+            .join(ReviewItem, ReviewItem.review_id == Review.id)
+            .join(
+                ReviewDraftItem,
+                (ReviewDraftItem.draft_id == Review.draft_id)
+                & (ReviewDraftItem.criterion_id == ReviewItem.criterion_id),
+            )
+            .join(CriterionRow, CriterionRow.id == ReviewItem.criterion_id)
+            .with_only_columns(
+                func.count(),
+                func.count().filter(distance == 0),
+                func.avg(distance * 100.0 / CriterionRow.max_score),
+            )
+        )
+    ).one()
+    return HomeworkStats(
+        submitted=await db.scalar(recent) or 0,
+        waiting=await db.scalar(works.where(Submission.status != WorkStatus.PUBLISHED)) or 0,
+        reviewed=reviewed,
+        without_draft=reviewed - with_draft,
+        scores=scores,
+        scores_kept=kept,
+        mean_correction_percent=None if correction is None else round(correction),
+        median_hours=None if median is None else round(median),
     )
 
 

@@ -40,6 +40,9 @@ class Ollama:
         }
         try:
             async with self._http.stream("POST", "/api/chat", json=body) as response:
+                if response.status_code == 400:
+                    # Longer than the memory of the model: another attempt would not help.
+                    raise LLMRejected("http_400")
                 if response.status_code != 200:
                     raise LLMUnavailable(f"http_{response.status_code}")
                 reason = None

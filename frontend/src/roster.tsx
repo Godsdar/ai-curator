@@ -79,7 +79,7 @@ function Added({ added: { created, enrolled, refused } }: { added: StudentsAdded
         <>
           <p><strong>Пароли показаны один раз.</strong> После закрытия страницы их не восстановить, только задать новые.</p>
           <button type="button" className="button" onClick={download}>Скачать таблицу с паролями</button>
-          <div className="wide">
+          <div className="scroll" tabIndex={0}>
             <table className="figures">
               <thead><tr><th scope="col">Имя</th><th scope="col">Почта</th><th scope="col">Пароль</th></tr></thead>
               <tbody>

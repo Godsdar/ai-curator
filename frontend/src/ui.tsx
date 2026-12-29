@@ -10,6 +10,10 @@ export const ROLE_NAMES: Record<Role, string> = {
   admin: "Администратор",
 };
 
+const TIME = new Intl.DateTimeFormat("ru", { dateStyle: "medium", timeStyle: "short" });
+/** In the time zone of the reader. */
+export const formatTime = (iso: string) => TIME.format(new Date(iso));
+
 export function RoleOptions() {
   return Object.entries(ROLE_NAMES).map(([value, name]) => (
     <option key={value} value={value}>{name}</option>

@@ -138,6 +138,79 @@ export interface Handoff {
   teacher_answer: string | null;
 }
 
+export interface CriterionValues {
+  title: string;
+  description: string;
+  max_score: number;
+}
+
+export interface Criterion extends CriterionValues {
+  id: string;
+}
+
+export interface AssignmentValues {
+  title: string;
+  instructions_md: string;
+  due_at: string | null;
+  max_attempts: number;
+  is_published: boolean;
+}
+
+export interface Assignment extends AssignmentValues {
+  id: string;
+  criteria: Criterion[];
+  criteria_locked: boolean;
+}
+
+/** What a student knows about a work. There is nothing about a draft here, and the server sends nothing. */
+export interface Submission {
+  id: string;
+  attempt_no: number;
+  submitted_at: string;
+  status: "under_review" | "reviewed";
+}
+
+export interface Result {
+  summary: string;
+  published_at: string;
+  total: number;
+  max_total: number;
+  items: { title: string; max_score: number; score: number; quote: string; comment: string }[];
+}
+
+export type SubmissionDetails = Submission & { text: string; result: Result | null };
+
+export interface QueueItem {
+  submission_id: string;
+  course_title: string;
+  lesson_title: string;
+  assignment_title: string;
+  student_name: string;
+  attempt_no: number;
+  submitted_at: string;
+  due_at: string | null;
+  status: "submitted" | "drafting" | "draft_ready" | "draft_failed" | "published";
+}
+
+export interface Review extends QueueItem {
+  text: string;
+  instructions_md: string;
+  criteria: Criterion[];
+  draft: {
+    id: string;
+    injection_suspected: boolean;
+    items: { criterion_id: string; score: number; quote: string; quote_found: boolean; comment: string }[];
+  } | null;
+  result: Result | null;
+}
+
+export interface Decision {
+  /** The draft that was on the screen: this is how its quality is measured later. */
+  draft_id: string | null;
+  summary: string;
+  items: { criterion_id: string; score: number; quote: string; comment: string }[];
+}
+
 export interface CourseAnalytics {
   days: number;
   students: number;
@@ -149,6 +222,16 @@ export interface CourseAnalytics {
     unanswered: number;
     waiting: number;
     teacher_median_minutes: number | null;
+  };
+  homework: {
+    submitted: number;
+    waiting: number;
+    reviewed: number;
+    without_draft: number;
+    scores: number;
+    scores_kept: number;
+    mean_correction_percent: number | null;
+    median_hours: number | null;
   };
   lessons: { id: string; position: number; title: string; completed: number; cited: number }[];
 }
@@ -282,4 +365,16 @@ export const api = {
     request<{ items: Handoff[]; open: number }>("GET", `/handoffs?status=${status}`),
   answerHandoff: (id: string, text: string) => request<void>("POST", `/handoffs/${id}/answer`, { text }),
   closeHandoff: (id: string) => request<void>("POST", `/handoffs/${id}/close`),
+  assignments: (lessonId: string) => request<{ items: Assignment[] }>("GET", `/lessons/${lessonId}/assignments`),
+  createAssignment: (lessonId: string, values: AssignmentValues & { criteria: CriterionValues[] }) =>
+    request<Assignment>("POST", `/lessons/${lessonId}/assignments`, values),
+  updateAssignment: (id: string, values: AssignmentValues & { criteria?: CriterionValues[] }) =>
+    request<Assignment>("PATCH", `/assignments/${id}`, values),
+  assignment: (id: string) => request<Assignment & { submissions: Submission[] }>("GET", `/assignments/${id}`),
+  submitWork: (assignmentId: string, text: string) =>
+    request<Submission>("POST", `/assignments/${assignmentId}/submissions`, { text }),
+  submission: (id: string) => request<SubmissionDetails>("GET", `/me/submissions/${id}`),
+  reviewQueue: () => request<{ items: QueueItem[]; waiting: number }>("GET", "/reviews/queue"),
+  review: (id: string) => request<Review>("GET", `/reviews/${id}`),
+  publishReview: (id: string, decision: Decision) => request<Review>("POST", `/reviews/${id}/publish`, decision),
 };

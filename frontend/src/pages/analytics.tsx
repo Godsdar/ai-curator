@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { api, type CourseAnalytics } from "../api.ts";
+import { useAuth } from "../auth.tsx";
 import { useLoad } from "../load.ts";
 import { Loaded, PageTitle } from "../ui.tsx";
 
@@ -51,6 +52,7 @@ function Report({ id, days }: { id: string; days: number }) {
       {(data) => (
         <>
           <Questions data={data} />
+          <Homework data={data} />
           <Lessons data={data} />
         </>
       )}
@@ -104,6 +106,34 @@ function Row({ name, value, note, isPart }: RowProps) {
       <td className="amount">{value}</td>
       <td className="note">{note}</td>
     </tr>
+  );
+}
+
+function Homework({ data: { homework: h } }: { data: CourseAnalytics }) {
+  const { user } = useAuth();
+  return (
+    <section>
+      <h2>Домашние работы</h2>
+      {h.submitted === 0 ? <p className="aside">За это время работ не сдавали.</p> : (
+        <div className="scroll" tabIndex={0}>
+          <table className="figures">
+            <tbody>
+              <Row name="Сдано работ" value={h.submitted} />
+              <Row name="Проверено" value={h.reviewed} note={percent(h.reviewed, h.submitted)} />
+              {h.without_draft > 0 && <Row name="без черновика ИИ" value={h.without_draft} isPart />}
+              {h.scores > 0 && (
+                <Row name="Баллы ИИ, которые остались" value={percent(h.scores_kept, h.scores)}
+                  note={`${h.scores_kept} из ${h.scores}, в среднем правка ${h.mean_correction_percent}% от максимума`} />
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {h.waiting > 0 && (
+        <p>Сейчас ждут проверки: {h.waiting}.{user.role === "teacher" && <> <Link to="/reviews">Проверить</Link></>}</p>
+      )}
+      {h.median_hours !== null && <p>Половина работ проверена быстрее, чем за {duration(h.median_hours * 60)}.</p>}
+    </section>
   );
 }
 

@@ -20,6 +20,7 @@ from app.core.config import Settings
 from app.materials import processing
 from app.materials.models import Chunk
 from app.materials.processing import process_material
+from app.messaging import topics
 from app.messaging.broker import Consumer, RetryPolicy, declare, publish
 from app.messaging.models import OutboxEvent
 from app.messaging.topics import PROCESS_MATERIAL
@@ -50,7 +51,8 @@ class Stand:
     async def publish_all(self) -> int:
         async with await self.connect() as connection:
             channel = await connection.channel()
-            await declare(channel, PROCESS_MATERIAL, self.policy)
+            for topic in topics.ALL:
+                await declare(channel, topic, self.policy)
             return await publish_pending(self.sessions, lambda event: publish(channel, event))
 
     @asynccontextmanager
@@ -101,8 +103,9 @@ async def stand(
     yield stand
     async with await stand.connect() as connection:
         channel = await connection.channel()
-        for name in (PROCESS_MATERIAL, f"{PROCESS_MATERIAL}.dead"):
-            await channel.queue_delete(name)
+        for topic in topics.ALL:
+            for name in (topic, f"{topic}.dead"):
+                await channel.queue_delete(name)
 
 
 def failing(times: int) -> tuple[Callable[..., Any], list[float]]:

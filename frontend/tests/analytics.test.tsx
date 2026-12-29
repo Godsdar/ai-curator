@@ -11,6 +11,10 @@ const DATA: CourseAnalytics = {
     total: 8, students: 3, by_curator: 6, handed_over: { no_answer: 1 }, unanswered: 1, waiting: 1,
     teacher_median_minutes: 130,
   },
+  homework: {
+    submitted: 5, waiting: 1, reviewed: 4, without_draft: 1, scores: 9, scores_kept: 6,
+    mean_correction_percent: 12, median_hours: 20,
+  },
   lessons: [{ id: "l1", position: 1, title: "Индексы", completed: 4, cited: 5 }],
 };
 const rows = () => screen.getAllByRole("row").map((row) => [...row.children].map((cell) => cell.textContent).join(" | "));
@@ -35,9 +39,14 @@ test("a teacher sees how many questions the curator took", async () => {
     "Передано преподавателю | 1 | 13%",
     "тема есть, ответа нет | 1 | ",
     "Остались без ответа | 1 | модель не ответила или страницу закрыли",
+    "Сдано работ | 5 | ",
+    "Проверено | 4 | 80%",
+    "без черновика ИИ | 1 | ",
+    "Баллы ИИ, которые остались | 67% | 6 из 9, в среднем правка 12% от максимума",
     "Урок | Прошли | Ответов по нему",
     "1. Индексы | 4 из 10 | 5",
   ]);
+  expect(screen.getByText("Половина работ проверена быстрее, чем за 20 ч.")).toBeTruthy();
   await userEvent.setup().click(screen.getByRole("button", { name: "Неделя" }));
   expect(await screen.findByText("За это время вопросов не было.")).toBeTruthy();
   expect(periods).toEqual(["30", "7"]);
