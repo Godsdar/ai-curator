@@ -90,7 +90,7 @@ function Person({ user, isMe, onSaved }: PersonProps) {
     const password = String(new FormData(event.currentTarget).get("password"));
     void save({ password }, () => {
       setEditsPassword(false);
-      setDone("Пароль изменён, прежние входы закрыты");
+      setDone(user.role === "student" ? "Пароль изменён, прежние входы закрыты, Telegram отключён" : "Пароль изменён, прежние входы закрыты");
       passwordButton.current?.focus();
     });
   }

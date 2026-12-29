@@ -180,7 +180,7 @@ CI runs all of this on every pull request, together with a restore from a backup
 - Backups are made daily, but on the same disk. Taking them away is a manual step.
 - Alerts are visible in Grafana and are not sent to anyone.
 - A Telegram message can come twice if the worker dies between sending and saving (D55).
-- Names of people who are not users of the school are not hidden from the external model.
+- Names of people who are not users of the school are not hidden from the external model. Neither are names written in another alphabet, "Ivan" for "Иван" (D34).
 - The application connects to PostgreSQL as the owner of the database.
 
 **About the numbers**

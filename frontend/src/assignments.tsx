@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { api, type Assignment, type Criterion } from "./api.ts";
 import { useAction } from "./auth.tsx";
+import { changed } from "./changes.ts";
 import { useLoad } from "./load.ts";
 import { Alert, Field, formatTime, Loaded, PublishForm, TextArea } from "./ui.tsx";
 
@@ -26,7 +27,7 @@ export function Assignments({ lessonId }: { lessonId: string }) {
               </ul>
             )}
             {adding ? (
-              <AssignmentForm save={(values) => api.createAssignment(lessonId, values)}
+              <AssignmentForm lessonId={lessonId}
                 onSaved={(created) => {
                   assignments.setData({ items: [...items, created] });
                   setAdding(false);
@@ -60,23 +61,18 @@ function Row({ assignment, onSaved }: { assignment: Assignment; onSaved: (saved:
       </div>
       {/* Hidden, not removed: an unfinished edit survives folding. */}
       <div hidden={!open}>
-        <AssignmentForm assignment={assignment} onSaved={onSaved}
-          save={({ criteria, ...values }) =>
-            api.updateAssignment(assignment.id, assignment.criteria_locked ? values : { ...values, criteria })} />
+        <AssignmentForm assignment={assignment} onSaved={onSaved} />
       </div>
     </li>
   );
 }
 
-type Values = Parameters<typeof api.createAssignment>[1];
+type FormProps = { onSaved: (saved: Assignment) => void } & (
+  | { assignment: Assignment; lessonId?: never }
+  | { assignment?: never; lessonId: string }
+);
 
-interface FormProps {
-  assignment?: Assignment;
-  save: (values: Values) => Promise<Assignment>;
-  onSaved: (saved: Assignment) => void;
-}
-
-function AssignmentForm({ assignment, save, onSaved }: FormProps) {
+function AssignmentForm({ assignment, lessonId, onSaved }: FormProps) {
   const { busy, error, run } = useAction();
   const [done, setDone] = useState("");
   const [rows, setRows] = useState<{ key: number; criterion?: Criterion }[]>(
@@ -89,18 +85,27 @@ function AssignmentForm({ assignment, save, onSaved }: FormProps) {
   const submit = (values: Record<string, string>, togglesPublished: boolean) =>
     run(async () => {
       setDone("");
-      const saved = await save({
+      const filled = {
         title: values.title!,
         instructions_md: values.instructions_md!,
-        due_at: values.due_at ? new Date(values.due_at).toISOString() : null,
+        due_at: toIso(values.due_at!),
         max_attempts: Number(values.max_attempts),
-        is_published: isPublished !== togglesPublished,
         criteria: rows.map(({ key }) => ({
           title: values[`title_${key}`]!,
           description: values[`description_${key}`]!,
           max_score: Number(values[`max_score_${key}`]),
         })),
-      });
+      };
+      let saved: Assignment;
+      if (assignment) {
+        const changes = changed(filled, toValues(assignment));
+        // They have no fields on the page.
+        if (assignment.criteria_locked) delete changes.criteria;
+        saved = await api.updateAssignment(assignment.id, { ...changes, ...(togglesPublished && { is_published: !isPublished }) });
+        if (!changes.criteria) setRows(saved.criteria.map((criterion, i) => ({ key: rows[i]?.key ?? nextKey.current++, criterion })));
+      } else {
+        saved = await api.createAssignment(lessonId, { ...filled, is_published: togglesPublished });
+      }
       setDone(togglesPublished
         ? saved.is_published ? "Задание сохранено и опубликовано" : "Задание сохранено и скрыто от учеников"
         : "Задание сохранено");
@@ -150,6 +155,14 @@ function AssignmentForm({ assignment, save, onSaved }: FormProps) {
     </PublishForm>
   );
 }
+
+/** The same shape as the fields of the form. */
+const toValues = ({ title, instructions_md, due_at, max_attempts, criteria }: Assignment) => ({
+  title, instructions_md, due_at: toIso(toLocal(due_at)), max_attempts,
+  criteria: criteria.map((c) => ({ title: c.title, description: c.description, max_score: c.max_score })),
+});
+
+const toIso = (local: string) => (local ? new Date(local).toISOString() : null);
 
 /** The field works in the time zone of the teacher and does not accept a zone in its value. */
 function toLocal(iso?: string | null): string {

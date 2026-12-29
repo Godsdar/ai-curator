@@ -102,7 +102,7 @@ test("an administrator sets a new password", async () => {
   const actor = userEvent.setup();
   await actor.click(await screen.findByRole("button", { name: "Сменить пароль: Демо Ученик" }));
   await actor.type(screen.getByLabelText("Новый пароль"), "новый-пароль-123{Enter}");
-  expect(await screen.findByText("Пароль изменён, прежние входы закрыты")).toBeTruthy();
+  expect(await screen.findByText("Пароль изменён, прежние входы закрыты, Telegram отключён")).toBeTruthy();
   expect(sent).toEqual([{ password: "новый-пароль-123" }]);
   expect(screen.queryAllByLabelText("Новый пароль").length).toBe(0);
 });

@@ -13,7 +13,7 @@ const DATA: CourseAnalytics = {
   },
   homework: {
     submitted: 5, waiting: 1, reviewed: 4, without_draft: 1, scores: 9, scores_kept: 6,
-    mean_correction_percent: 12, median_hours: 20,
+    mean_correction_percent: 12, median_minutes: 25,
   },
   lessons: [{ id: "l1", position: 1, title: "Индексы", completed: 4, cited: 5 }],
 };
@@ -46,7 +46,7 @@ test("a teacher sees how many questions the curator took", async () => {
     "Урок | Прошли | Ответов по нему",
     "1. Индексы | 4 из 10 | 5",
   ]);
-  expect(screen.getByText("Половина работ проверена быстрее, чем за 20 ч.")).toBeTruthy();
+  expect(screen.getByText("Половина работ проверена быстрее, чем за 25 мин.")).toBeTruthy();
   await userEvent.setup().click(screen.getByRole("button", { name: "Неделя" }));
   expect(await screen.findByText("За это время вопросов не было.")).toBeTruthy();
   expect(periods).toEqual(["30", "7"]);

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { api, type Lesson } from "../api.ts";
 import { Assignments } from "../assignments.tsx";
 import { useAction, useAuth } from "../auth.tsx";
+import { changed } from "../changes.ts";
 import { Homework } from "../homework.tsx";
 import { useLoad } from "../load.ts";
 import { Text } from "../markdown.tsx";
@@ -63,8 +64,9 @@ function Editing({ lesson, onSaved }: Props) {
   const save = (values: Record<string, string>, togglesPublished: boolean) =>
     run(async () => {
       setDone("");
-      const is_published = lesson.is_published !== togglesPublished;
-      onSaved(await api.updateLesson(lesson.id, { ...values, is_published }));
+      const is_published = !lesson.is_published;
+      const text = changed(values, { title: lesson.title, body_md: lesson.body_md });
+      onSaved(await api.updateLesson(lesson.id, { ...text, ...(togglesPublished && { is_published }) }));
       if (!togglesPublished) setDone("Урок сохранён");
       else setDone(is_published ? "Урок сохранён и опубликован" : "Урок сохранён и скрыт от учеников");
     });

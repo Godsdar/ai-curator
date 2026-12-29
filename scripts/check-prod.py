@@ -1,8 +1,10 @@
 """Refuses to deploy with settings that are unsafe or cannot work: python3 scripts/check-prod.py
 
-"make deploy" runs it first. It reads only .env and .env.example, nothing is started or changed.
+"make deploy" runs it first. It reads .env, .env.example and the names of the variables of the
+shell, nothing is started or changed.
 """
 
+import os
 import re
 import socket
 import stat
@@ -17,7 +19,8 @@ NOT_PUBLIC = (".example", ".test", ".local", ".localhost", ".internal", ".invali
 
 if not FILE.exists():
     sys.exit("No .env file. Run: make env-prod DOMAIN=school.example")
-env = {name: value.strip("\"' ") for name, value in LINE.findall(FILE.read_text("utf-8"))}
+text = FILE.read_text("utf-8")
+env = {name: value.strip("\"' ") for name, value in LINE.findall(text)}
 expected = LINE.findall((ROOT / ".env.example").read_text("utf-8"))
 problems = []
 
@@ -33,6 +36,15 @@ def value(name):
 
 missing = [name for name, _ in expected if name not in env]
 need(not missing, f'{", ".join(missing)}: not in .env. "make env" adds what is missing')
+
+# Everything below is useless when Compose takes another value than the one in the file.
+known = {name for name, _ in expected} | set(env)
+for name in sorted(known & set(os.environ)):
+    need(os.environ[name] == value(name),
+         f"{name} is also set in the shell, and Compose prefers that value. Run: unset {name}")
+for number, line in enumerate(text.splitlines(), start=1):
+    need(not line.strip() or line.startswith("#") or LINE.match(line),
+         f"line {number} is not NAME=value from the first character, so it was not checked")
 
 need(value("APP_ENV") == "prod", "APP_ENV must be prod: otherwise the API docs are open to everyone")
 need(value("APP_COOKIE_SECURE") == "true",
@@ -66,11 +78,16 @@ need("fake" not in value("OLLAMA_URL"), "OLLAMA_URL points to the imitation of t
 need("ollama" in profiles or value("OLLAMA_URL") != "http://ollama:11434",
      "OLLAMA_URL needs the profile ollama in COMPOSE_PROFILES")
 
-need(value("BITRIX_WEBHOOK_URL") == "" or re.fullmatch(r"https://[^/]+/rest/.+", value("BITRIX_WEBHOOK_URL")),
-     "BITRIX_WEBHOOK_URL must look like https://school.bitrix24.ru/rest/1/code/: applications with "
-     "names and phones go there, so neither http nor the imitation will do")
+# The next two patterns are the ones of backend/app/core/config.py.
+need(value("BITRIX_WEBHOOK_URL") == ""
+     or re.fullmatch(r"https://[\w.-]+(:\d+)?/rest/\d+/\w+/?", value("BITRIX_WEBHOOK_URL")),
+     "BITRIX_WEBHOOK_URL must look like https://school.bitrix24.ru/rest/1/code/, without the name "
+     "of a method: applications with names and phones go there, so neither http nor the imitation "
+     "will do")
 need(value("TELEGRAM_BOT_TOKEN") == "" or value("TELEGRAM_BOT_NAME"),
      "TELEGRAM_BOT_TOKEN needs TELEGRAM_BOT_NAME: without the name students cannot connect the bot")
+need(value("TELEGRAM_BOT_NAME") == "" or re.fullmatch(r"[A-Za-z]\w{4,31}", value("TELEGRAM_BOT_NAME")),
+     "TELEGRAM_BOT_NAME must be the name alone, for example school_bot, without @ and t.me")
 need(value("TELEGRAM_API_URL") == "https://api.telegram.org",
      "TELEGRAM_API_URL must be https://api.telegram.org: another address is for the imitation")
 
@@ -81,6 +98,11 @@ need(value("BACKUP_DIR") and backups.is_dir(),
 need(re.fullmatch(r"[1-9]\d*", value("BACKUP_KEEP")), "BACKUP_KEEP must be a number above zero")
 need(re.fullmatch(r"\d+(\.\d+)?", value("DAILY_COST_LIMIT_USD")),
      "DAILY_COST_LIMIT_USD must be a number: without it the bill has no limit")
+need(re.fullmatch(r"0\.\d+", value("MIN_SIMILARITY")) and 0.3 <= float(value("MIN_SIMILARITY")) <= 0.9,
+     "MIN_SIMILARITY must be from 0.3 to 0.9. Below, every question goes to the model and costs "
+     "money, above, the curator refuses to answer")
+need(re.fullmatch(r"[1-9]\d?", value("QUESTIONS_PER_HOUR")),
+     "QUESTIONS_PER_HOUR must be from 1 to 99: it keeps one student from spending the whole budget")
 need(not stat.S_IMODE(FILE.stat().st_mode) & 0o077,
      f"Other users of the server can read the passwords. Run: chmod 600 {FILE.name}")
 

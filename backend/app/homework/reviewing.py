@@ -238,9 +238,9 @@ def _text(value: Any, limit: int) -> str | None:
 
 
 def has_quote(work: str, quote: str) -> bool:
-    """Word for word, but line breaks and double spaces do not count."""
-    quote = " ".join(quote.split())
-    return bool(quote) and quote in " ".join(work.split())
+    """Word for word, but line breaks, double spaces and the way "й" is stored do not count."""
+    quote, work = (" ".join(unicodedata.normalize("NFC", t).split()) for t in (quote, work))
+    return bool(quote) and quote in work
 
 
 def has_orders(work: str) -> bool:

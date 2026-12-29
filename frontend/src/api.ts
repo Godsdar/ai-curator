@@ -257,6 +257,8 @@ export interface Application {
   full_name: string;
   email: string;
   phone: string;
+  /** From a repeated form. */
+  other_phone: string | null;
   created_at: string;
   crm_status: CrmStatus;
   crm_deal_id: string | null;
@@ -296,7 +298,7 @@ export interface CourseAnalytics {
     scores: number;
     scores_kept: number;
     mean_correction_percent: number | null;
-    median_hours: number | null;
+    median_minutes: number | null;
   };
   lessons: { id: string; position: number; title: string; completed: number; cited: number }[];
 }
@@ -437,8 +439,8 @@ export const api = {
   assignments: (lessonId: string) => request<{ items: Assignment[] }>("GET", `/lessons/${lessonId}/assignments`),
   createAssignment: (lessonId: string, values: AssignmentValues & { criteria: CriterionValues[] }) =>
     request<Assignment>("POST", `/lessons/${lessonId}/assignments`, values),
-  updateAssignment: (id: string, values: AssignmentValues & { criteria?: CriterionValues[] }) =>
-    request<Assignment>("PATCH", `/assignments/${id}`, values),
+  updateAssignment: (id: string, changes: Partial<AssignmentValues & { criteria: CriterionValues[] }>) =>
+    request<Assignment>("PATCH", `/assignments/${id}`, changes),
   assignment: (id: string) => request<Assignment & { submissions: Submission[] }>("GET", `/assignments/${id}`),
   submitWork: (assignmentId: string, text: string) =>
     request<Submission>("POST", `/assignments/${assignmentId}/submissions`, { text }),

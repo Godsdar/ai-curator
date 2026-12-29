@@ -134,7 +134,7 @@ function Homework({ data: { homework: h } }: { data: CourseAnalytics }) {
       {h.waiting > 0 && (
         <p>Сейчас ждут проверки: {h.waiting}.{user.role === "teacher" && <> <Link to="/reviews">Проверить</Link></>}</p>
       )}
-      {h.median_hours !== null && <p>Половина работ проверена быстрее, чем за {duration(h.median_hours * 60)}.</p>}
+      {h.median_minutes !== null && <p>Половина работ проверена быстрее, чем за {duration(h.median_minutes)}.</p>}
     </section>
   );
 }

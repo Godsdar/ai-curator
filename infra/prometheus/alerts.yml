@@ -23,6 +23,7 @@ groups:
           summary: "Файлы и проверки ждут: не работает планировщик, база или RabbitMQ"
 
       - alert: Есть невыполненные задачи
+        # They stay for 14 days, or until somebody empties the queue, see docs/deploy.md.
         expr: rabbitmq_detailed_queue_messages{queue=~".+[.]dead"} > 0
         for: 1m
         annotations:

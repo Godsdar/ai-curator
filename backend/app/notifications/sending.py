@@ -17,6 +17,9 @@ from app.users.models import User
 
 logger = logging.getLogger(__name__)
 Sessions = async_sessionmaker[AsyncSession]
+# After all attempts of the queue. Telegram may be unreachable for hours.
+PAUSE = timedelta(minutes=30)
+GIVE_UP_AFTER = timedelta(days=1)
 
 
 async def queue_due(sessions: Sessions, *, queued: timedelta) -> int:
@@ -95,13 +98,19 @@ async def send_notification(
         await db.commit()
 
 
-async def mark_failed(sessions: Sessions, notification_id: uuid.UUID) -> None:
+async def put_off(sessions: Sessions, notification_id: uuid.UUID) -> None:
+    """All attempts of the queue took five minutes. The student should still hear of the answer
+    when Telegram is back, but not days later."""
     async with sessions() as db:
         notification = await db.scalar(
             select(Notification).where(Notification.id == notification_id).with_for_update()
         )
         if notification is not None and notification.status == Status.QUEUED:
-            _set_status(notification, Status.FAILED, "retries_exhausted")
+            if datetime.now(UTC) - notification.created_at < GIVE_UP_AFTER:
+                _set_status(notification, Status.SCHEDULED, "retries_exhausted")
+                notification.scheduled_at = func.now() + PAUSE
+            else:
+                _set_status(notification, Status.FAILED, "retries_exhausted")
             await db.commit()
 
 

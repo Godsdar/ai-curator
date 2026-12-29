@@ -17,6 +17,9 @@ up:
 # The same on a server, but never with unsafe settings
 deploy:
 	@python3 scripts/check-prod.py
+	@docker compose build
+	@# The application checks its settings itself. Here the old version still works.
+	@docker compose run --rm --no-deps worker python -c "from app.core.config import *; Settings(); IntegrationSettings()"
 	@$(MAKE) --no-print-directory up
 
 # Copy the database and the files to BACKUP_DIR
@@ -26,8 +29,8 @@ backup:
 # Replace the database and the files with a copy: make restore FROM=2026-12-29T03-00-00Z
 restore:
 	@test -n "$(FROM)" || { echo "Which copy? make restore FROM=..."; docker compose run --rm backup list; exit 1; }
-	@docker compose stop api worker scheduler
-	@docker compose run --rm backup restore "$(FROM)" || { docker compose start api worker scheduler; exit 1; }
+	@docker compose stop api worker scheduler bot
+	@docker compose run --rm backup restore "$(FROM)" || { docker compose start api worker scheduler bot; exit 1; }
 	@docker compose up --detach --wait
 
 # Create demo users and the demo course

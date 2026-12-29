@@ -86,11 +86,11 @@ async def disconnect_chat(db: AsyncSession, chat_id: int) -> bool:
     return removed is not None
 
 
-async def disconnect_user(db: AsyncSession, user: User) -> None:
-    await db.execute(delete(TelegramLink).where(TelegramLink.user_id == user.id))
+async def disconnect_user(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """The caller commits."""
+    await db.execute(delete(TelegramLink).where(TelegramLink.user_id == user_id))
     # An address opened in another window must not connect the account again.
-    await _forget_tokens(db, user.id)
-    await db.commit()
+    await _forget_tokens(db, user_id)
 
 
 async def is_connected(db: AsyncSession, user: User) -> bool:

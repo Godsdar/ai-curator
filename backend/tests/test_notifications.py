@@ -15,7 +15,7 @@ from app import worker
 from app.messaging.models import OutboxEvent
 from app.messaging.topics import SEND_NOTIFICATION
 from app.notifications.models import Kind, Notification
-from app.notifications.sending import queue_due, send_notification
+from app.notifications.sending import put_off, queue_due, send_notification
 from app.notifications.service import notify
 from app.notifications.texts import message_text, shorten
 from app.telegram.client import Telegram, TelegramUnavailable
@@ -102,8 +102,10 @@ async def test_teachers_answer_reaches_the_student(
     assert text.startswith("Преподаватель ответил на ваш вопрос.\nКурс: Курс a\n\nВопрос: Вопрос a")
     # Markup is shown as it is, and only a preview leaves the school.
     assert "Ответ: Начните с <b>EXPLAIN</b>. Очень" in text
-    assert text.endswith(f"…\n\nОткрыть на сайте: {SITE}/courses/{mine.course.id}")
-    assert len(text) < 400
+    # The link opens the very conversation with the answer.
+    conversation = f"/courses/{mine.course.id}/chat?thread={mine.ids['thread_id']}"
+    assert text.endswith(f"…\n\nОткрыть на сайте: {SITE}{conversation}")
+    assert len(text) < 450
     assert await stand.states() == [("sent", None)]
 
     # An answer to another question is another message.
@@ -186,12 +188,39 @@ async def test_failure_is_retried_by_the_queue(stand: Stand, rabbitmq_url: str) 
     await stand.notify("review:2")
     await stand.queue()
 
-    async def has_failed() -> bool:
-        return (await stand.states())[1] == ("failed", "retries_exhausted")
+    async def is_put_off() -> bool:
+        return (await stand.states())[1] == ("scheduled", "retries_exhausted")
 
     async with queue_of(rabbitmq_url, sessions, SEND_NOTIFICATION, consumer):
-        await until(has_failed)
+        await until(is_put_off)
     assert len(stand.fake.sent) == 1
+    # Telegram is back half an hour later, and the student still gets the message.
+    assert await stand.queue() == 0
+    await stand.db.execute(update(Notification).values(scheduled_at=func.now()))
+    await stand.db.commit()
+    assert await stand.queue() == 1
+
+    async def are_sent() -> bool:
+        return await stand.states() == [("sent", None)] * 2
+
+    async with queue_of(rabbitmq_url, sessions, SEND_NOTIFICATION, consumer):
+        await until(are_sent)
+
+
+async def test_after_a_day_a_message_is_given_up(stand: Stand, db: AsyncSession) -> None:
+    for key, age in (("a", timedelta(hours=23)), ("b", timedelta(hours=25))):
+        await stand.notify(key)
+        await db.execute(
+            update(Notification)
+            .where(Notification.dedupe_key == key)
+            .values(created_at=func.now() - age)
+        )
+    await db.commit()
+    await stand.queue()
+    for notification_id in await db.scalars(select(Notification.id)):
+        await put_off(stand.app.state.session_factory, notification_id)
+    states = [("scheduled", "retries_exhausted"), ("failed", "retries_exhausted")]
+    assert await stand.states() == states
 
 
 async def test_lost_answer_is_the_one_case_with_a_second_message(stand: Stand) -> None:

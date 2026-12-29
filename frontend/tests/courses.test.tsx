@@ -192,7 +192,7 @@ test("a new course opens as a draft", async () => {
   expect(screen.getByRole("button", { name: "Опубликовать" })).toBeTruthy();
 });
 
-test("publishing also sends the text that is not saved yet", async () => {
+test("publishing also sends the text that is not saved yet, and only what is new", async () => {
   const sent: unknown[] = [];
   openLesson(files(), {
     "GET /api/lessons/l1": () => [200, { ...LESSON, is_published: false }],
@@ -204,6 +204,6 @@ test("publishing also sends the text that is not saved yet", async () => {
   expect(await screen.findByText("Урок сохранён и опубликован")).toBeTruthy();
   await actor.click(screen.getByRole("button", { name: "Сохранить" }));
   expect(await screen.findByText("Урок сохранён")).toBeTruthy();
-  const text = { title: "Индексы", body_md: "Новый текст" };
-  expect(sent).toEqual([{ ...text, is_published: true }, { ...text, is_published: true }]);
+  // The second time nothing is new. Old values would undo what a colleague has changed meanwhile.
+  expect(sent).toEqual([{ body_md: "Новый текст", is_published: true }, {}]);
 });

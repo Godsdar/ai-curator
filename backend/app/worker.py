@@ -29,7 +29,7 @@ from app.messaging.topics import (
     REVIEW_HOMEWORK,
     SEND_NOTIFICATION,
 )
-from app.notifications.sending import mark_failed as notification_failed
+from app.notifications.sending import put_off as put_off_notification
 from app.notifications.sending import send_notification
 from app.telegram.client import Telegram
 
@@ -95,7 +95,7 @@ def notification_consumer(
         await send_notification(sessions, telegram, notification_id, site_url=settings.site_url)
 
     async def give_up(payload: Payload) -> None:
-        await notification_failed(sessions, _id(payload, "notification_id"))
+        await put_off_notification(sessions, _id(payload, "notification_id"))
 
     return Consumer(handle, before_retry=nothing, give_up=give_up, attempts=policy.attempts)
 

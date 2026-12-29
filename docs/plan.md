@@ -220,7 +220,7 @@ After the first submission the criteria of an assignment cannot be changed: othe
 
 | Table | Main fields | Constraints |
 |---|---|---|
-| `course_applications` | course_id, full_name, email, phone, idempotency_key, crm_status, crm_deal_id, crm_error | idempotency_key is unique; one open application per course and email |
+| `course_applications` | course_id, full_name, email, phone, other_phone, idempotency_key, crm_status, crm_deal_id, crm_error | idempotency_key is unique; one open application per course and email |
 | `telegram_links` | user_id, chat_id, linked_at | both fields are unique |
 | `telegram_link_tokens` | token_hash, user_id, expires_at, used_at | |
 | `notifications` | user_id, kind, dedupe_key, payload, scheduled_at, status, status_changed_at, reason | dedupe_key is unique |

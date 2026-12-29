@@ -153,7 +153,7 @@ test("an expired session does not offer to leave the page", async () => {
 
 const APPLICATION: Application = {
   id: "a1", course_title: "PostgreSQL", full_name: "Анна Петрова", email: "anna@demo.example", phone: "+79001234567",
-  created_at: "2026-12-29T09:00:00Z", crm_status: "sent", crm_deal_id: "101", crm_error: null,
+  other_phone: null, created_at: "2026-12-29T09:00:00Z", crm_status: "sent", crm_deal_id: "101", crm_error: null,
 };
 const SETTINGS = { pipeline_id: null, stage_id: null, responsible_id: null, connected: true };
 const page = (...items: Application[]): ReturnType<Handler> =>
@@ -309,3 +309,27 @@ for (const [name, answer] of [
     expect(main.queryAllByRole("alert").length).toBe(0);
   });
 }
+
+test("a slow network does not hide that Telegram is connected", async () => {
+  let connected = false;
+  student({
+    "GET /api/me/telegram": () => [200, { available: true, connected }],
+    "POST /api/me/telegram/link": () => [200, { url: "https://t.me/demo_bot?start=abc", expires_in: 900 }],
+  });
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Подключить Telegram" }));
+  await screen.findByRole("link", { name: "Открыть Telegram" });
+  connected = true;
+  const fast = globalThis.fetch;
+  // Longer than the pause between two questions.
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    await Bun.sleep(2300);
+    return fast(...args);
+  }) as typeof fetch;
+  await screen.findByRole("button", { name: "Отключить уведомления" }, { timeout: 6000 });
+}, 9000);
+
+test("another phone in a repeated application is shown", async () => {
+  admin({ "GET /api/admin/applications": () => page({ ...APPLICATION, other_phone: "+79007654321" }) });
+  const phone = await screen.findByRole("link", { name: "+79007654321" });
+  expect(phone.closest("p")!.textContent).toBe("В повторной заявке: +79007654321");
+});

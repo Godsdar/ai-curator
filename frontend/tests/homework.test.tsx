@@ -177,6 +177,27 @@ test("an error is shown at its criterion, and the text stays", async () => {
   expect(input("Что оцениваем", 1).value).toBe("Цена и место");
 });
 
+test("a page opened yesterday does not undo the work of a colleague", async () => {
+  const sent: unknown[] = [];
+  // Here it is still a draft. Meanwhile it was published with a deadline and another criterion.
+  const now = { ...TASK, due_at: "2027-01-10T13:00:00Z", criteria: [TASK.criteria[0]!] };
+  openEditing([{ ...TASK, is_published: false }], {
+    "PATCH /api/assignments/a1": (body) => (sent.push(body), [200, { ...now, ...(body as object) }]),
+  });
+  const actor = userEvent.setup();
+  await actor.click(await screen.findByRole("button", { name: "Изменить: Выбор индекса" }));
+  await actor.type(input("Название задания"), "!");
+  const save = () => within(input("Название задания").closest("form")!).getByRole("button", { name: "Сохранить" });
+  await actor.click(save());
+  expect(await screen.findByText("Задание сохранено")).toBeTruthy();
+  expect(screen.getByText(/^Опубликовано, критериев: 1/)).toBeTruthy();
+  // The fields that were not touched show the new values now, so they are not sent either.
+  expect(screen.getAllByLabelText("Что оцениваем").length).toBe(1);
+  await actor.type(input("Условие"), "!");
+  await actor.click(save());
+  await waitFor(() => expect(sent).toEqual([{ title: "Выбор индекса!" }, { instructions_md: "Опишите **индекс**.!" }]));
+});
+
 test("criteria with works cannot be edited and are not sent", async () => {
   const sent: object[] = [];
   openEditing([{ ...TASK, criteria_locked: true }], {
@@ -189,7 +210,7 @@ test("criteria with works cannot be edited and are not sent", async () => {
   const form = input("Название задания").closest("form")!;
   await actor.click(within(form).getByRole("button", { name: "Сохранить" }));
   expect(await screen.findByText("Задание сохранено")).toBeTruthy();
-  expect(Object.keys(sent[0]!)).not.toContain("criteria");
+  expect(sent).toEqual([{}]);
 });
 
 test("the queue shows every work with the state of its draft", async () => {

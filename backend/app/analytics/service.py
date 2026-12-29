@@ -70,7 +70,11 @@ async def _questions(db: AsyncSession, course: Course, days: int) -> QuestionSta
         else:
             unanswered += count
 
-    people = asked.with_only_columns(func.count(Thread.student_id.distinct()))
+    # Only those who are still in the course: the page shows them as a part of its students.
+    people = asked.join(
+        enrollments,
+        (enrollments.c.user_id == Thread.student_id) & (enrollments.c.course_id == course.id),
+    ).with_only_columns(func.count(Thread.student_id.distinct()))
     waiting = select(func.count()).where(
         Handoff.course_id == course.id, Handoff.status == HandoffStatus.OPEN
     )
@@ -100,13 +104,13 @@ async def _homework(db: AsyncSession, course: Course, days: int) -> HomeworkStat
         .where(Lesson.course_id == course.id)
     )
     recent = works.where(Submission.submitted_at >= func.now() - timedelta(days=days))
-    hours = extract("epoch", Review.published_at - Submission.submitted_at) / 3600
+    minutes = extract("epoch", Review.published_at - Submission.submitted_at) / 60
     reviewed, with_draft, median = (
         await db.execute(
             recent.join(Review, Review.submission_id == Submission.id).with_only_columns(
                 func.count(Review.id),
                 func.count(Review.draft_id),
-                func.percentile_cont(0.5).within_group(hours),
+                func.percentile_cont(0.5).within_group(minutes),
             )
         )
     ).one()
@@ -137,7 +141,7 @@ async def _homework(db: AsyncSession, course: Course, days: int) -> HomeworkStat
         scores=scores,
         scores_kept=kept,
         mean_correction_percent=None if correction is None else round(correction),
-        median_hours=None if median is None else round(median),
+        median_minutes=None if median is None else round(median),
     )
 
 
