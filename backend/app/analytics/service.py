@@ -26,7 +26,6 @@ from app.courses.models import Course, Lesson, LessonProgress, enrollments
 async def analyse(db: AsyncSession, course: Course, days: int) -> CourseAnalytics:
     students = select(func.count()).where(enrollments.c.course_id == course.id)
     return CourseAnalytics(
-        course_title=course.title,
         days=days,
         students=await db.scalar(students) or 0,
         questions=await _questions(db, course, days),

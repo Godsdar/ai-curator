@@ -13,13 +13,26 @@ const REASONS = {
 } as const;
 
 export function AnalyticsPage({ id }: { id: string }) {
+  const course = useLoad(() => api.course(id));
+  return (
+    <Loaded from={course}>
+      {({ title }) => (
+        <>
+          <div className="heading">
+            <p>Курс <Link to={`/courses/${id}`}>{title}</Link></p>
+            <PageTitle>Аналитика</PageTitle>
+          </div>
+          <Periods id={id} />
+        </>
+      )}
+    </Loaded>
+  );
+}
+
+function Periods({ id }: { id: string }) {
   const [days, setDays] = useState(30);
   return (
     <>
-      <div className="heading">
-        <p><Link to={`/courses/${id}`}>Вернуться к курсу</Link></p>
-        <PageTitle>Аналитика курса</PageTitle>
-      </div>
       <div className="actions" role="group" aria-label="Период">
         {PERIODS.map((period) => (
           <button key={period.days} type="button" className="button-outlined" aria-pressed={period.days === days}

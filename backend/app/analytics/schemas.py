@@ -29,7 +29,6 @@ class LessonStats(BaseModel):
 
 
 class CourseAnalytics(BaseModel):
-    course_title: str
     days: int
     students: int
     questions: QuestionStats

@@ -6,7 +6,7 @@ import { App } from "../src/app.tsx";
 import { at, serve, TEACHER } from "./server.ts";
 
 const DATA: CourseAnalytics = {
-  course_title: "Базы данных", days: 30, students: 10,
+  days: 30, students: 10,
   questions: {
     total: 8, students: 3, by_curator: 6, handed_over: { no_answer: 1 }, unanswered: 1, waiting: 1,
     teacher_median_minutes: 130,
@@ -20,6 +20,7 @@ test("a teacher sees how many questions the curator took", async () => {
   const periods: (string | null)[] = [];
   serve({
     "GET /api/auth/me": () => [200, TEACHER],
+    "GET /api/courses/c1": () => [200, { id: "c1", title: "Базы данных", lessons: [] }],
     "GET /api/courses/c1/analytics": (_, query) => {
       periods.push(query.get("days"));
       const empty = { ...DATA.questions, total: 0, waiting: 0, teacher_median_minutes: null };

@@ -127,7 +127,6 @@ export interface Handoff {
 }
 
 export interface CourseAnalytics {
-  course_title: string;
   days: number;
   students: number;
   questions: {
