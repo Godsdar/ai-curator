@@ -47,6 +47,8 @@ for _result, _reason in (
 ):
     ANSWERS.labels(_result, _reason)
 CACHE = Counter("curator_cache_reads", "Reads from the cache", ["kind", "result"])
+for _kind in ("answer", "vector"):
+    CACHE.labels(_kind, "hit")
 HANDED_OVER = " Я передал вопрос преподавателю: его ответ появится здесь."
 
 

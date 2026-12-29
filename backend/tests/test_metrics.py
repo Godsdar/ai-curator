@@ -4,6 +4,8 @@ import asyncio
 import re
 import socket
 import ssl
+import subprocess
+import sys
 import urllib.request
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -289,3 +291,16 @@ async def test_expiry_of_the_certificate(tmp_path: Path, monkeypatch: pytest.Mon
     server.close()
     await server.wait_closed()
     assert await measured() == 0
+
+
+def test_counters_start_from_zero() -> None:
+    """Without a zero the first failure is invisible, and a cache that never helps is "no data"."""
+    code = "import app.chat.answering, prometheus_client as p; print(p.generate_latest().decode())"
+    # A fresh process: in this one other tests have counted something already.
+    page = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)  # noqa: S603
+    for line in (
+        'curator_answers_total{reason="",result="failed"} 0.0',
+        'curator_cache_reads_total{kind="answer",result="hit"} 0.0',
+        'curator_cache_reads_total{kind="vector",result="hit"} 0.0',
+    ):
+        assert line in page.stdout
