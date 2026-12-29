@@ -225,7 +225,8 @@ function Answer({ content, citations }: { content: string; citations: Citation[]
             <span className="number" aria-hidden="true">{c.marker}</span>
             <details id={`${prefix}-${c.marker}`}>
               <summary>{c.lesson_title}{c.heading_path.length > 0 && `: ${c.heading_path.at(-1)}`}{pages(c)}</summary>
-              <blockquote>{c.quote}</blockquote>
+              {/* Only a PDF has pages. Its text is plain, the others keep their Markdown. */}
+              <blockquote>{c.page_from === null ? <Text>{c.quote}</Text> : <p className="plain">{c.quote}</p>}</blockquote>
               <p><Link to={`/lessons/${c.lesson_id}`}>Открыть урок</Link></p>
             </details>
           </li>

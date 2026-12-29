@@ -239,7 +239,9 @@ textarea:focus-visible,
 .sources li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: 0.5rem; }
 .sources details { margin: 0; }
 .sources .number { font-size: 1rem; line-height: 1.5; }
-.sources blockquote { max-height: 20rem; margin: 0.5rem 0; padding-left: 1rem; overflow: auto; border-left: 1px solid var(--rule); font: 400 1rem/1.6 var(--book); white-space: pre-wrap; }
+.sources blockquote { max-height: 20rem; margin: 0.5rem 0; padding-left: 1rem; overflow: auto; border-left: 1px solid var(--rule); font: 400 1rem/1.6 var(--book); }
+.sources .prose { font-size: 1rem; }
+.plain { white-space: pre-wrap; }
 .clip { display: -webkit-box; flex: 1 1 16rem; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .asked { display: grid; gap: 0.5rem; }
 .asked details { margin: 0; }
