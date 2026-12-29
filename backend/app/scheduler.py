@@ -11,6 +11,7 @@ import aio_pika
 from sqlalchemy import delete, func, select
 
 import app.models  # noqa: F401  see the comment there
+from app.applications.sending import send_forgotten
 from app.chat.service import recover_streaming
 from app.core.config import MessagingSettings, get_settings
 from app.core.db import create_engine, create_session_factory
@@ -19,6 +20,7 @@ from app.materials.processing import Sessions, recover_stuck
 from app.messaging import topics
 from app.messaging.broker import RetryPolicy, declare, publish
 from app.messaging.models import OutboxEvent
+from app.notifications.sending import queue_due
 from app.worker import stop_on_signal
 
 logger = logging.getLogger(__name__)
@@ -55,7 +57,7 @@ async def publish_pending(
     return sent
 
 
-async def housekeeping(sessions: Sessions) -> None:
+async def housekeeping(sessions: Sessions, *, crm_connected: bool = False) -> None:
     failed, requeued = await recover_stuck(
         sessions, processing=PROCESSING_TOO_LONG, queued=QUEUED_TOO_LONG
     )
@@ -63,6 +65,11 @@ async def housekeeping(sessions: Sessions) -> None:
         logger.warning("stuck tasks found", extra={"failed": failed, "requeued": requeued})
     if interrupted := await recover_streaming(sessions):
         logger.warning("answers cut off", extra={"interrupted": interrupted})
+    if forgotten := await send_forgotten(
+        sessions, waiting=QUEUED_TOO_LONG, crm_connected=crm_connected
+    ):
+        logger.info("applications are sent again", extra={"applications": forgotten})
+    await queue_due(sessions, queued=QUEUED_TOO_LONG)
     async with sessions() as db:
         await db.execute(
             delete(OutboxEvent).where(OutboxEvent.published_at < func.now() - KEEP_PUBLISHED)
@@ -90,7 +97,7 @@ async def main() -> None:
             try:
                 await publish_pending(sessions, lambda event: publish(channel, event))
                 if time.monotonic() - cleaned > HOUSEKEEPING_SECONDS:
-                    await housekeeping(sessions)
+                    await housekeeping(sessions, crm_connected=settings.crm_connected)
                     cleaned = time.monotonic()
                 if waiting:
                     logger.info("events are published again")

@@ -22,7 +22,7 @@ from app.materials.models import Chunk
 from app.materials.processing import process_material
 from app.messaging.broker import Consumer, RetryPolicy, declare, publish
 from app.messaging.models import OutboxEvent
-from app.messaging.topics import PROCESS_MATERIAL
+from app.messaging.topics import ALL, PROCESS_MATERIAL
 from app.scheduler import publish_pending
 from tests.conftest import Login, MakeUser
 from tests.school import make_class, upload
@@ -101,8 +101,10 @@ async def stand(
     yield stand
     async with await stand.connect() as connection:
         channel = await connection.channel()
-        for name in (PROCESS_MATERIAL, f"{PROCESS_MATERIAL}.dead"):
-            await channel.queue_delete(name)
+        # The worker declares the queues of all topics, with the pauses of this test.
+        for topic in ALL:
+            await channel.queue_delete(topic)
+            await channel.queue_delete(f"{topic}.dead")
 
 
 def failing(times: int) -> tuple[Callable[..., Any], list[float]]:

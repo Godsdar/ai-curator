@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 
 import app.models  # noqa: F401  see the comment there
 from app import health
+from app.applications.router import router as applications_router
 from app.auth.router import router as auth_router
 from app.chat.router import router as chat_router
 from app.core.config import Settings, get_settings
@@ -16,9 +17,11 @@ from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import OriginCheckMiddleware, RequestContextMiddleware
 from app.courses.router import router as courses_router
+from app.crm.router import router as crm_router
 from app.llm.models import Models
 from app.materials.router import router as materials_router
 from app.materials.storage import FileStorage
+from app.telegram.router import router as telegram_router
 from app.users.router import router as users_router
 
 # Each router declares the full /api/... prefix itself: then the path template in logs
@@ -30,6 +33,9 @@ ROUTERS = (
     courses_router,
     materials_router,
     chat_router,
+    applications_router,
+    crm_router,
+    telegram_router,
 )
 
 

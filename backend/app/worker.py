@@ -9,24 +9,41 @@ import aio_pika
 from aio_pika.abc import AbstractRobustConnection
 
 import app.models  # noqa: F401  see the comment there
-from app.core.config import MessagingSettings, Settings, get_settings
+from app.applications.sending import mark_failed as application_failed
+from app.applications.sending import send_application
+from app.core.config import IntegrationSettings, MessagingSettings, Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
 from app.core.process import hide_from_children
+from app.crm.base import Crm
+from app.crm.bitrix import Bitrix
 from app.llm.models import Models
 from app.materials.processing import Sessions, mark_failed, mark_waiting, process_material
 from app.materials.storage import FileStorage
 from app.messaging.broker import Consumer, Payload, RetryPolicy, declare
-from app.messaging.topics import PROCESS_MATERIAL
+from app.messaging.topics import CREATE_DEAL, PROCESS_MATERIAL, SEND_NOTIFICATION
+from app.notifications.sending import mark_failed as notification_failed
+from app.notifications.sending import send_notification
+from app.telegram.client import Telegram
 
 logger = logging.getLogger(__name__)
 
 
 def consumers(
-    sessions: Sessions, settings: Settings, models: Models, policy: RetryPolicy
+    sessions: Sessions,
+    settings: Settings,
+    models: Models,
+    policy: RetryPolicy,
+    *,
+    crm: Crm | None = None,
+    telegram: Telegram | None = None,
 ) -> dict[str, Consumer]:
-    """A handler for every topic."""
-    return {PROCESS_MATERIAL: material_consumer(sessions, settings, models, policy)}
+    """A handler for every topic. The CRM and Telegram may be missing: the school decides."""
+    return {
+        PROCESS_MATERIAL: material_consumer(sessions, settings, models, policy),
+        CREATE_DEAL: application_consumer(sessions, crm, policy),
+        SEND_NOTIFICATION: notification_consumer(sessions, telegram, settings, policy),
+    }
 
 
 def material_consumer(
@@ -52,8 +69,35 @@ def material_consumer(
     return Consumer(handle, before_retry=before_retry, give_up=give_up, attempts=policy.attempts)
 
 
-def _id(payload: Payload) -> uuid.UUID:
-    return uuid.UUID(payload["material_id"])
+def application_consumer(sessions: Sessions, crm: Crm | None, policy: RetryPolicy) -> Consumer:
+    async def handle(payload: Payload) -> None:
+        await send_application(sessions, crm, _id(payload, "application_id"))
+
+    async def give_up(payload: Payload) -> None:
+        await application_failed(sessions, _id(payload, "application_id"))
+
+    return Consumer(handle, before_retry=nothing, give_up=give_up, attempts=policy.attempts)
+
+
+def notification_consumer(
+    sessions: Sessions, telegram: Telegram | None, settings: Settings, policy: RetryPolicy
+) -> Consumer:
+    async def handle(payload: Payload) -> None:
+        notification_id = _id(payload, "notification_id")
+        await send_notification(sessions, telegram, notification_id, site_url=settings.site_url)
+
+    async def give_up(payload: Payload) -> None:
+        await notification_failed(sessions, _id(payload, "notification_id"))
+
+    return Consumer(handle, before_retry=nothing, give_up=give_up, attempts=policy.attempts)
+
+
+async def nothing(_: Payload) -> None:
+    """These two keep the right status between attempts by themselves."""
+
+
+def _id(payload: Payload, name: str = "material_id") -> uuid.UUID:
+    return uuid.UUID(payload[name])
 
 
 async def run(
@@ -87,13 +131,24 @@ async def main() -> None:
     engine = create_engine(str(settings.database_url))
     sessions, policy = create_session_factory(engine), RetryPolicy()
     models = Models(settings, sessions)
+    outside = IntegrationSettings()
+    webhook, token = outside.bitrix_webhook_url, outside.telegram_bot_token
+    crm = Bitrix(webhook.get_secret_value()) if webhook else None
+    telegram = (
+        Telegram(token.get_secret_value(), api_url=str(outside.telegram_api_url)) if token else None
+    )
     # Reconnects by itself. If the broker is down at startup, Compose restarts the process.
     url = str(MessagingSettings().rabbitmq_url)
     async with await aio_pika.connect_robust(
         url, client_properties={"connection_name": "worker"}
     ) as c:
-        await run(c, consumers(sessions, settings, models, policy), policy, stop)
+        handlers = consumers(sessions, settings, models, policy, crm=crm, telegram=telegram)
+        await run(c, handlers, policy, stop)
     await models.close()
+    if crm:
+        await crm.close()
+    if telegram:
+        await telegram.close()
     await engine.dispose()
 
 

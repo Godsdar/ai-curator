@@ -27,6 +27,11 @@ def courses_of(user: User) -> Select[Course]:
             return query.where(false())
 
 
+def open_courses() -> Select[Course]:
+    """For people without an account: what they can apply for."""
+    return select(Course).where(Course.is_published)
+
+
 def lessons_of(user: User) -> Select[Lesson]:
     own = courses_of(user).with_only_columns(Course.id)
     query = select(Lesson).where(Lesson.course_id.in_(own))
