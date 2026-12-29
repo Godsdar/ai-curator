@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from anyio import CancelScope
+from prometheus_client import Counter
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import update
@@ -34,6 +35,20 @@ REFUSALS = {
     Reason.NO_ANSWER: "В материалах курса нет ответа на этот вопрос.",
     Reason.NO_CITATION: "Не получилось подтвердить ответ материалами курса.",
 }
+ANSWERS = Counter(
+    "curator_answers", "Answers of the curator. Only a refusal has a reason", ["result", "reason"]
+)
+# With zeros from the start the first failure is visible too: Prometheus counts only changes.
+for _result, _reason in (
+    (MessageStatus.COMPLETE, ""),
+    (MessageStatus.FAILED, ""),
+    (MessageStatus.INTERRUPTED, ""),
+    *((MessageStatus.REFUSED, reason) for reason in REFUSALS),
+):
+    ANSWERS.labels(_result, _reason)
+CACHE = Counter("curator_cache_reads", "Reads from the cache", ["kind", "result"])
+for _kind in ("answer", "vector"):
+    CACHE.labels(_kind, "hit")
 HANDED_OVER = " Я передал вопрос преподавателю: его ответ появится здесь."
 
 
@@ -195,7 +210,7 @@ class Answering:
     ) -> Event:
         text = REFUSALS[reason] + HANDED_OVER
         async with self._sessions() as db:
-            await _finish(db, question, MessageStatus.REFUSED, text, call_id)
+            await _finish(db, question, MessageStatus.REFUSED, text, call_id, reason)
             db.add(
                 Handoff(
                     question_id=question.id,
@@ -218,6 +233,7 @@ class Answering:
             value = await self._redis.get(key)
         except RedisError:
             return None
+        CACHE.labels(key.split(":")[1], "hit" if value else "miss").inc()
         return value.decode() if isinstance(value, bytes) else value
 
     async def _store(self, key: str, value: str) -> None:
@@ -233,13 +249,17 @@ async def _finish(
     status: MessageStatus,
     text: str,
     call_id: uuid.UUID | None,
+    reason: str = "",
 ) -> None:
-    await db.execute(
+    saved = await db.scalar(
         update(ChatMessage)
         # A saved answer stays, even if the page was closed right after that.
         .where(ChatMessage.id == question.answer_id, ChatMessage.status == MessageStatus.STREAMING)
         .values(status=status, content=text, llm_call_id=call_id)
+        .returning(ChatMessage.id)
     )
+    if saved:
+        ANSWERS.labels(status, reason).inc()
 
 
 def _key(kind: str, *parts: object) -> str:

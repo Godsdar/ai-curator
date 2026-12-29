@@ -1,0 +1,8 @@
+# The files in the repository are the only source: a change made in the browser is not saved.
+apiVersion: 1
+providers:
+  - name: files
+    type: file
+    allowUiUpdates: false
+    disableDeletion: true
+    options: { path: /etc/grafana/dashboards }

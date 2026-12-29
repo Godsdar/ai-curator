@@ -50,15 +50,17 @@ jobs:
       - run: bun test
       - run: bun run build
 
-  # A start from scratch: images, migrations, permissions, and a file on its way through the queue.
+  # A start from scratch: images, migrations, permissions, a file on its way through the queue,
+  # an answer of the curator, and a restore from a backup.
   stack:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make env
-      # Real models weigh seven gigabytes, a CRM and a bot need accounts.
+      # IMITATIONS: there is no graphics card here, and a CRM and a bot need accounts.
       - run: cat e2e/imitation.env >> .env
+      - run: make check-config
       - run: make up
       - run: make demo
       - run: python3 scripts/smoke.py
@@ -72,6 +74,12 @@ jobs:
           bun run typecheck
           bunx playwright install --with-deps chromium-headless-shell
           bun run test
+      # Without the volumes nothing is left of the school, except the copy.
+      - run: |
+          make backup
+          docker compose down --volumes
+          make restore FROM="$(ls backups)"
+          python3 scripts/smoke.py
       - if: failure()
         run: docker compose logs --no-color
 

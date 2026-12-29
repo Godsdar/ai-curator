@@ -13,6 +13,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
+from prometheus_client import REGISTRY
 from pydantic import SecretStr
 from redis.asyncio import Redis
 from sqlalchemy import text
@@ -45,6 +46,11 @@ MakeClient = Callable[..., httpx.AsyncClient]
 
 class Login(Protocol):
     async def __call__(self, email: str, password: str = ...) -> httpx.AsyncClient: ...
+
+
+def metric(name: str, **labels: str) -> float:
+    """The counters live as long as the process, so tests compare the values before and after."""
+    return REGISTRY.get_sample_value(f"curator_{name}", labels) or 0
 
 
 def alembic_config(url: str) -> Config:

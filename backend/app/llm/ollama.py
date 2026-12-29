@@ -71,7 +71,8 @@ class Ollama:
 class OllamaEmbedder:
     """Vectors always come from one local model, whichever model writes the answers. D7."""
 
-    BATCH = 32
+    # Small on purpose: a student's question waits until the current batch ends. Decision D67.
+    BATCH = 4
 
     def __init__(self, http: httpx.AsyncClient, model: str) -> None:
         self._http = http

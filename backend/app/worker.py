@@ -14,6 +14,7 @@ from app.applications.sending import send_application
 from app.core.config import IntegrationSettings, MessagingSettings, Settings, get_settings
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
+from app.core.metrics import serve_metrics
 from app.core.process import hide_from_children
 from app.crm.base import Crm
 from app.crm.bitrix import Bitrix
@@ -147,6 +148,7 @@ async def main() -> None:
     hide_from_children()
     settings = get_settings()
     configure_logging(settings.log_level)
+    serve_metrics(settings.metrics_port)
     stop = stop_on_signal()
     engine = create_engine(str(settings.database_url))
     sessions, policy = create_session_factory(engine), RetryPolicy()

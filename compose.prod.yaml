@@ -1,0 +1,135 @@
+# What differs on a server. Used on top of compose.yaml: .env has
+# COMPOSE_FILE=compose.yaml:compose.prod.yaml, so every command takes both files. See docs/deploy.md.
+
+# Decision D61. A program that has been broken into cannot change its files, gain rights,
+# take all the memory or fill the disk with its log.
+x-safe: &safe
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  postgres:
+    <<: *safe
+    user: postgres
+    tmpfs: [/tmp, /run/postgresql]
+    mem_limit: 512m
+
+  redis:
+    <<: *safe
+    user: redis
+    tmpfs: [/data]
+    # Above maxmemory in compose.yaml: Redis needs something for itself too.
+    mem_limit: 192m
+
+  rabbitmq:
+    <<: *safe
+    user: rabbitmq
+    tmpfs: [/tmp, /var/log/rabbitmq]
+    mem_limit: 512m
+
+  migrate:
+    <<: *safe
+    tmpfs: [/tmp]
+    mem_limit: 256m
+
+  api:
+    <<: *safe
+    tmpfs: [/tmp]
+    # Four password checks at once take 256 MB on top of the usual 150.
+    mem_limit: 768m
+
+  worker:
+    <<: *safe
+    tmpfs: [/tmp]
+
+  scheduler:
+    <<: *safe
+    tmpfs: [/tmp]
+    mem_limit: 256m
+
+  bot:
+    <<: *safe
+    tmpfs: [/tmp]
+    mem_limit: 256m
+
+  web:
+    <<: *safe
+    user: nginx
+    # The module is part of the official image, but is not loaded by default.
+    command: ["nginx", "-g", "load_module modules/ngx_http_acme_module.so; daemon off;"]
+    environment:
+      DOMAIN: ${DOMAIN:?is not set, see docs/deploy.md}
+      ACME_DIRECTORY: ${ACME_DIRECTORY:-https://acme-v02.api.letsencrypt.org/directory}
+      NGINX_ENVSUBST_TEMPLATE_DIR: /etc/nginx/https
+      NGINX_ENVSUBST_FILTER: ^(DOMAIN|ACME_DIRECTORY)$$
+    tmpfs:
+      - /run:uid=101
+      # Empty at the start, so the configuration for http disappears and the one for HTTPS is
+      # written in its place.
+      - /etc/nginx/conf.d:uid=101
+    volumes:
+      # The keys and the certificates. Losing them is not a disaster: Nginx asks for new ones.
+      - acme:/var/lib/acme
+      # Uploads on their way to the API. On the disk, not in memory.
+      - web-cache:/var/cache/nginx
+    ports: !override
+      # IPv4 only. For a visitor with IPv6 Docker would show its own address instead of theirs,
+      # and all of them together would share one limit of wrong passwords.
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    networks:
+      default:
+        # The scheduler checks the certificate by the real name without leaving the server.
+        aliases: ["${DOMAIN}"]
+    healthcheck:
+      # With the check of the certificate: "make deploy" fails if there is none.
+      test: ["CMD-SHELL", "curl -sf -o /dev/null --resolve $$DOMAIN:443:127.0.0.1 https://$$DOMAIN/api/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+      start_interval: 2s
+    mem_limit: 128m
+
+  ollama:
+    <<: *safe
+    tmpfs: [/tmp]
+    mem_limit: 3g
+
+  ollama-model:
+    <<: *safe
+    tmpfs: [/root/.ollama]
+
+  prometheus:
+    <<: *safe
+    mem_limit: 384m
+
+  grafana:
+    <<: *safe
+    tmpfs: [/tmp]
+    mem_limit: 512m
+
+  backup:
+    <<: *safe
+    # Once a day by itself.
+    profiles: !reset []
+    command: ["daily"]
+    # Files of different owners: read them, write them back, give the copy to the owner of the folder.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "bash", "/scripts/backup.sh", "healthy"]
+      interval: 5m
+      start_period: 10m
+      start_interval: 5s
+    mem_limit: 256m
+    restart: unless-stopped
+
+volumes:
+  acme:
+  web-cache:

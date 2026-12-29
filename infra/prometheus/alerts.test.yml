@@ -1,0 +1,72 @@
+# promtool test rules alerts.test.yml: each alert fires when it should and stays quiet otherwise.
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: a healthy evening
+    interval: 1m
+    input_series:
+      - { series: 'up{job="api", instance="1"}', values: "1x60" }
+      - { series: 'up{job="worker", instance="1"}', values: "1x60" }
+      - { series: 'up{job="scheduler", instance="1"}', values: "1x60" }
+      - { series: 'up{job="bot", instance="1"}', values: "1x60" }
+      - { series: 'up{job="rabbitmq", instance="1"}', values: "1x60" }
+      - { series: "curator_scheduler_last_round_timestamp_seconds", values: "0+60x60" }
+      - { series: "curator_outbox_oldest_seconds", values: "1x60" }
+      - { series: 'rabbitmq_detailed_queue_messages{queue="materials.process"}', values: "50x60" }
+      - { series: 'rabbitmq_detailed_queue_messages{queue="materials.process.dead"}', values: "0x60" }
+      - { series: 'curator_http_request_seconds_count{route="/api/courses", status="200"}', values: "0+20x60" }
+      - { series: 'curator_http_request_seconds_count{route="/api/courses", status="500"}', values: "0+0x20 1x40" }
+      - { series: 'curator_answers_total{result="complete"}', values: "0+1x60" }
+      - { series: 'curator_answers_total{result="failed"}', values: "0x20 1x40" }
+      - { series: "curator_llm_cost_today_usd", values: "3x60" }
+      - { series: "curator_llm_cost_limit_usd", values: "5x60" }
+      - { series: "rabbitmq_disk_space_available_bytes", values: "30000000000x60" }
+      # 60 days
+      - { series: 'curator_certificate_ends_timestamp_seconds{host="school.example"}', values: "5184000x60" }
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 60m
+        exp_samples: []
+
+  - name: everything is broken
+    interval: 1m
+    input_series:
+      # The worker is gone completely, the API answers with an error.
+      - { series: 'up{job="api", instance="1"}', values: "0x60" }
+      - { series: 'up{job="scheduler", instance="1"}', values: "1x60" }
+      - { series: 'up{job="bot", instance="1"}', values: "1x60" }
+      - { series: 'up{job="rabbitmq", instance="1"}', values: "1x60" }
+      - { series: "curator_scheduler_last_round_timestamp_seconds", values: "0x60" }
+      - { series: 'rabbitmq_detailed_queue_messages{queue="materials.process.dead"}', values: "2x60" }
+      - { series: 'curator_http_request_seconds_count{route="/api/courses", status="200"}', values: "0+9x60" }
+      - { series: 'curator_http_request_seconds_count{route="/api/courses", status="500"}', values: "0+1x60" }
+      - { series: 'curator_answers_total{result="complete"}', values: "0+1x60" }
+      - { series: 'curator_answers_total{result="failed"}', values: "0+1x60" }
+      - { series: "curator_llm_cost_today_usd", values: "4.5x60" }
+      - { series: "curator_llm_cost_limit_usd", values: "5x60" }
+      - { series: "rabbitmq_disk_space_available_bytes", values: "4000000000x60" }
+      - { series: 'curator_certificate_ends_timestamp_seconds{host="school.example"}', values: "0x60" }
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 60m
+        exp_samples:
+          - { labels: '{alertname="Процесс не работает"}', value: 2 }
+          - { labels: '{alertname="События не доходят до очереди"}', value: 1 }
+          - { labels: '{alertname="Есть невыполненные задачи"}', value: 1 }
+          - { labels: '{alertname="Много ошибок сервера"}', value: 1 }
+          - { labels: '{alertname="Куратор не отвечает"}', value: 1 }
+          - { labels: '{alertname="Дневной лимит денег почти исчерпан"}', value: 1 }
+          - { labels: '{alertname="Заканчивается место на диске"}', value: 1 }
+          - { labels: '{alertname="Сертификат не обновился"}', value: 1 }
+
+  - name: the broker does not take events, the scheduler is alive
+    interval: 1m
+    input_series:
+      - { series: "curator_scheduler_last_round_timestamp_seconds", values: "0+60x60" }
+      - { series: "curator_outbox_oldest_seconds", values: "0+60x60" }
+    alert_rule_test:
+      - alertname: События не доходят до очереди
+        eval_time: 10m
+        exp_alerts:
+          - exp_annotations: { summary: "Файлы и проверки ждут: не работает планировщик, база или RabbitMQ" }

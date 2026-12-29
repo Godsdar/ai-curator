@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -11,12 +12,21 @@ from typing import Any
 from aio_pika import DeliveryMode, Message
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue
 from aio_pika.exceptions import AMQPError
+from prometheus_client import Histogram
 
 from app.core.logging import request_id_var
 from app.messaging.models import OutboxEvent
 
 logger = logging.getLogger(__name__)
 DEAD_KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000
+
+# The results: done, retry, gave_up, not_json. The attempt never exceeds the limit of the queue.
+TASK_SECONDS = Histogram(
+    "curator_task_seconds",
+    "Time of one attempt to handle a task from a queue",
+    ["topic", "result", "attempt"],
+    buckets=(0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300),
+)
 
 Payload = dict[str, Any]
 
@@ -106,9 +116,16 @@ class Consumer:
     async def _process(self, message: AbstractIncomingMessage) -> None:
         attempt = int(str(message.headers.get("x-delivery-count") or 0)) + 1
         extra = {"queue": message.routing_key, "message_id": message.message_id, "attempt": attempt}
+        started = time.perf_counter()
+
+        def count(result: str) -> None:
+            seconds = time.perf_counter() - started
+            TASK_SECONDS.labels(message.routing_key, result, attempt).observe(seconds)
+
         try:
             payload: Payload = json.loads(message.body)
         except ValueError:
+            count("not_json")
             logger.error("not JSON, sent to the dead-letter queue", extra=extra)
             await message.reject(requeue=False)
             return
@@ -116,14 +133,15 @@ class Consumer:
         try:
             await self._handle(payload)
         except Exception:
+            is_last = attempt >= self._attempts
+            count("gave_up" if is_last else "retry")
             logger.exception("the attempt has failed", extra=extra)
-            await self._note(
-                self._give_up if attempt >= self._attempts else self._before_retry, payload
-            )
+            await self._note(self._give_up if is_last else self._before_retry, payload)
             # reject, not nack: only reject counts towards the limit. With nack a broken
             # message would come back thousands of times a second.
             await message.reject(requeue=True)
             return
+        count("done")
         await message.ack()
 
     @staticmethod
