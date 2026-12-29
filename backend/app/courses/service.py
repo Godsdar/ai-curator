@@ -1,11 +1,13 @@
 """Courses, lessons, enrolment and progress."""
 
+import asyncio
 import uuid
 
 from sqlalchemy import Table, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.passwords import hash_password, new_password
 from app.core.errors import AppError, not_found
 from app.courses.access import courses_of, lessons_of
 from app.courses.models import Course, Lesson, LessonProgress, course_teachers, enrollments
@@ -18,6 +20,10 @@ from app.courses.schemas import (
     LessonCreate,
     LessonOut,
     LessonUpdate,
+    NewAccount,
+    NewStudent,
+    Person,
+    StudentsAdded,
 )
 from app.users.models import Role, User
 
@@ -100,6 +106,55 @@ async def add_member(
     # Adding someone twice is not an error: the result is the same.
     await db.execute(
         insert(MEMBERS[role]).values(course_id=course_id, user_id=user_id).on_conflict_do_nothing()
+    )
+
+
+async def add_students(
+    db: AsyncSession, course_id: uuid.UUID, people: list[NewStudent]
+) -> StudentsAdded:
+    """Creates accounts for those who have none and enrolls everybody. Safe to repeat."""
+    names: dict[str, str] = {}
+    for person in people:
+        names.setdefault(person.email, person.full_name)
+    known = set(await db.scalars(select(User.email).where(User.email.in_(names))))
+    # In one order, otherwise two lists sent at once could wait for each other forever.
+    passwords = {email: new_password() for email in sorted(names) if email not in known}
+    hashes = await asyncio.gather(*(hash_password(password) for password in passwords.values()))
+    created: set[str] = set()
+    if passwords:
+        rows = [
+            {
+                "email": email,
+                "full_name": names[email],
+                "role": Role.STUDENT,
+                "password_hash": password_hash,
+                "is_active": True,
+                "is_demo": False,
+            }
+            for email, password_hash in zip(passwords, hashes, strict=True)
+        ]
+        # Somebody else could have created an account while the passwords were being hashed.
+        query = insert(User).values(rows).on_conflict_do_nothing().returning(User.email)
+        created = set(await db.scalars(query))
+    users = {
+        user.email: user for user in await db.scalars(select(User).where(User.email.in_(names)))
+    }
+    student_ids = sorted(user.id for user in users.values() if user.role == Role.STUDENT)
+    if student_ids:
+        await db.execute(
+            insert(enrollments)
+            .values([{"course_id": course_id, "user_id": user_id} for user_id in student_ids])
+            .on_conflict_do_nothing()
+        )
+    old = [users[email] for email in names if email not in created]
+    return StudentsAdded(
+        created=[
+            NewAccount(email=email, full_name=names[email], password=passwords[email])
+            for email in names
+            if email in created
+        ],
+        enrolled=[Person.model_validate(user) for user in old if user.role == Role.STUDENT],
+        refused=[Person.model_validate(user) for user in old if user.role != Role.STUDENT],
     )
 
 

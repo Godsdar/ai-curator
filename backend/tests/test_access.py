@@ -43,6 +43,7 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/courses/{course_id}/people"): ADMIN,
     ("PUT", "/api/courses/{course_id}/teachers/{user_id}"): ADMIN,
     ("DELETE", "/api/courses/{course_id}/teachers/{user_id}"): ADMIN,
+    ("POST", "/api/courses/{course_id}/students"): ADMIN,
     ("PUT", "/api/courses/{course_id}/students/{user_id}"): ADMIN,
     ("DELETE", "/api/courses/{course_id}/students/{user_id}"): ADMIN,
     ("POST", "/api/courses/{course_id}/lessons"): STAFF,

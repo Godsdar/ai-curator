@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.auth.deps import AdminUser, CurrentUser, StaffUser, StudentUser
 from app.core.db import Db
@@ -17,6 +17,8 @@ from app.courses.schemas import (
     LessonUpdate,
     Person,
     Progress,
+    StudentsAdd,
+    StudentsAdded,
 )
 from app.users.models import Role
 
@@ -76,6 +78,17 @@ async def remove_teacher(
     course = await service.get_course(db, admin, course_id)
     await service.remove_member(db, course.id, user_id, Role.TEACHER)
     await db.commit()
+
+
+@router.post("/courses/{course_id}/students")
+async def add_students(
+    admin: AdminUser, db: Db, response: Response, course_id: uuid.UUID, data: StudentsAdd
+) -> StudentsAdded:
+    course = await service.get_course(db, admin, course_id)
+    added = await service.add_students(db, course.id, data.students)
+    await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return added
 
 
 @router.put("/courses/{course_id}/students/{user_id}", status_code=204)

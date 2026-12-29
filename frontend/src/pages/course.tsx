@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { api, type Course, type CourseDetails, type Members, type Person } from "../api.ts";
 import { useAction, useAuth } from "../auth.tsx";
 import { useLoad } from "../load.ts";
+import { Roster } from "../roster.tsx";
 import { Alert, Field, Loaded, PageTitle, PublishForm, TextArea, TitleForm } from "../ui.tsx";
 
 export function CoursePage({ id }: { id: string }) {
@@ -160,6 +161,7 @@ function Group({ courseId, group, people, onChanged }: GroupProps) {
           ))}
         </ul>
       )}
+      {group === "students" && <Roster courseId={courseId} onAdded={onChanged} />}
     </section>
   );
 }

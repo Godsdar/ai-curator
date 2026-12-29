@@ -51,7 +51,9 @@ async def upload(
         kind = await to_thread.run_sync(detect, storage.path(key), file.name)
         if kind is None:
             raise AppError(
-                415, "unsupported_type", "Подходят PDF, DOCX и Markdown или текст в UTF-8"
+                415,
+                "unsupported_type",
+                "Подходят PDF, DOCX, текст, Markdown и субтитры в UTF-8",
             )
         material = Material(
             course_id=lesson.course_id,

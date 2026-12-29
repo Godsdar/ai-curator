@@ -15,6 +15,18 @@ export interface UserPage {
   total: number;
 }
 
+export interface NewStudent {
+  email: string;
+  full_name: string;
+}
+
+export interface StudentsAdded {
+  /** The passwords come only once, the server does not keep them. */
+  created: (NewStudent & { password: string })[];
+  enrolled: Person[];
+  refused: Person[];
+}
+
 export interface NewUser {
   email: string;
   full_name: string;
@@ -216,6 +228,8 @@ export const api = {
     request<UserPage>("GET", `/admin/users?offset=${offset}&limit=${limit}`),
   findUsers: (role: Role, q: string, limit: number) =>
     request<UserPage>("GET", `/admin/users?${new URLSearchParams({ role, q, limit: String(limit) })}`),
+  addStudents: (courseId: string, students: NewStudent[]) =>
+    request<StudentsAdded>("POST", `/courses/${courseId}/students`, { students }),
   createUser: (user: NewUser) => request<User>("POST", "/admin/users", user),
   updateUser: (id: string, changes: UserChanges) =>
     request<User>("PATCH", `/admin/users/${id}`, changes),

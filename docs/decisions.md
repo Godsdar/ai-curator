@@ -317,3 +317,19 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Why.** An hour without a model would fill the teacher's list with questions the curator can answer an hour later.
 - **Also.** The same button is under every answer: the curator may have found the wrong fragment, and only the student can tell.
 - **Downsides.** A student who closes the page after an error stays without an answer.
+
+## D64. Subtitles are a text with times instead of headings
+
+- **Problem.** Many courses are mostly video, and the curator reads only text.
+- **Decision.** SRT and WebVTT files are accepted. They are cut after the end of a sentence at about 700 characters, a minute of speech. The heading of a piece is its time, "Запись с 12:30", so an answer points at a minute of the video.
+- **Options.** Recognising speech ourselves needs one more model and a lot of memory, and most video services already give subtitles.
+- **Why without a new type.** A file is recognised by its first lines, and the rest of the way is the same as for Markdown. A new type would need a migration and gives nothing.
+- **Downsides.** Mistakes of automatic subtitles get into the answers. Automatic subtitles without punctuation are cut by length, sometimes in the middle of a thought. The link opens the lesson, not the video at that second: lessons do not know their video.
+
+## D65. Students are added by a list, passwords are shown once
+
+- **Problem.** An administrator had to create accounts one by one, which is not possible for a hundred students.
+- **Decision.** One request takes up to 200 addresses with names, creates the missing accounts and enrolls everybody. It is all or nothing, and it is safe to repeat: an existing account keeps its password and name. New passwords are random, 14 characters, returned once and not stored.
+- **Options.** Letters with a link to set a password are better, but need a mail server and its settings. Until then the administrator hands the passwords over, as before.
+- **Details.** The rows are inserted in the order of addresses, otherwise two lists sent at once could block each other. In the downloaded table a name that looks like a formula gets an apostrophe in front.
+- **Downsides.** Passwords pass through the administrator's hands and stay in the downloaded file. Nothing makes a student change the first password.
