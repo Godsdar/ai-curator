@@ -15,7 +15,7 @@ from app.core.db import create_engine, create_session_factory
 from app.core.errors import UNAVAILABLE
 from app.core.logging import configure_logging
 from app.materials.processing import Sessions
-from app.telegram.client import Telegram, TelegramBusy, TelegramError, TelegramUnavailable
+from app.telegram.client import Telegram, TelegramBusy, TelegramError
 from app.telegram.links import Outcome, connect, disconnect_chat
 from app.worker import stop_on_signal
 
@@ -77,7 +77,7 @@ async def poll(sessions: Sessions, telegram: Telegram) -> None:
                     # One message that breaks the code must not stop all the others.
                     logger.exception("the message was skipped")
                 offset = update["update_id"] + 1
-        except (TelegramUnavailable, *UNAVAILABLE) as exc:
+        except (TelegramError, *UNAVAILABLE) as exc:
             failures += 1
             pause = min(2**failures, LONGEST_PAUSE)
             if isinstance(exc, TelegramBusy):

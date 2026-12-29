@@ -235,7 +235,8 @@ input[type="checkbox"]:focus-visible { outline: 3px solid var(--pen); outline-of
 .sent, .telegram { display: grid; gap: 0.75rem; justify-items: start; }
 .sent h2:focus { outline: none; }
 .telegram { max-width: 40rem; margin-top: 0.5rem; }
-.page .button-link { display: inline-grid; align-items: center; color: var(--paper); text-decoration: none; }
+.page .button-link { display: inline-grid; align-items: center; text-decoration: none; }
+.page .button-link, .page .button-link:hover { color: var(--paper); }
 .filter { max-width: 17rem; }
 .application { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 17rem; gap: 0.5rem 1.5rem; align-items: start; }
 .application > .alert { grid-column: 1 / -1; }

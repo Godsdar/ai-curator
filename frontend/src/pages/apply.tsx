@@ -35,7 +35,7 @@ export function ApplyPage() {
     <div className="sheet sheet-login sheet-apply">
       <div className="margin">
         <p className="brand">Куратор</p>
-        <nav aria-label="Разделы"><Link to="/">Вход для учеников</Link></nav>
+        <nav aria-label="Разделы"><Link to="/">Вход в школу</Link></nav>
       </div>
       <main className="page">
         <PageTitle>Заявка на курс</PageTitle>
