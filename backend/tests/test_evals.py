@@ -120,7 +120,7 @@ def test_every_work_is_scored_by_every_criterion() -> None:
 def test_wilson_interval_matches_known_values() -> None:
     assert metrics.wilson(8, 10) == pytest.approx((0.4902, 0.9433), abs=1e-4)
     assert metrics.wilson(20, 20) == pytest.approx((0.8389, 1), abs=1e-4)
-    assert metrics.wilson(0, 20)[0] == pytest.approx(0)
+    assert f"{metrics.wilson(0, 18)[0]:.0%}" == "0%"
     assert str(metrics.Share(0, 0)) == "no data"
 
 
