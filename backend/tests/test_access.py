@@ -62,6 +62,9 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/handoffs"): STAFF,
     ("POST", "/api/handoffs/{handoff_id}/answer"): STAFF,
     ("POST", "/api/handoffs/{handoff_id}/close"): STAFF,
+    ("GET", "/api/admin/settings/llm"): ADMIN,
+    ("PUT", "/api/admin/settings/llm"): ADMIN,
+    ("POST", "/api/admin/settings/llm/check"): ADMIN,
 }
 
 

@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import Text, cast, func, literal, select
+from sqlalchemy import Select, Text, cast, func, literal, select
 from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,7 @@ from app.materials.models import Chunk, Material
 
 CANDIDATES = 20
 RRF_K = 60
+RANK = func.ts_rank_cd
 
 
 @dataclass(frozen=True)
@@ -54,29 +55,14 @@ async def search(
     model: str,
     limit: int = 5,
 ) -> Result:
-    """Only published lessons: a student must not learn about a draft from an answer."""
-    visible = (
-        select(Chunk.id)
-        .join(Lesson, Lesson.id == Chunk.lesson_id)
-        .where(Chunk.course_id == course_id, Lesson.is_published, Chunk.embedding_model == model)
-    )
     scores: defaultdict[uuid.UUID, float] = defaultdict(float)
     similarity = 0.0
     for query in queries:
-        distance = cosine_distance(Chunk.embedding, query.vector)
-        by_meaning = await db.execute(
-            visible.add_columns(distance).order_by(distance, Chunk.id).limit(CANDIDATES)
-        )
-        rows = by_meaning.all()
-        if rows:
-            similarity = max(similarity, 1 - rows[0][1])
-        words = _any_word(query.text)
-        by_words = await db.scalars(
-            visible.where(Chunk.tsv.op("@@")(words))
-            .order_by(func.ts_rank_cd(Chunk.tsv, words).desc(), Chunk.id)
-            .limit(CANDIDATES)
-        )
-        for ids in ([row[0] for row in rows], list(by_words)):
+        close = await by_meaning(db, course_id, query.vector, model=model)
+        if close:
+            similarity = max(similarity, close[0][1])
+        matching = await by_words(db, course_id, query.text, model=model)
+        for ids in ([chunk_id for chunk_id, _ in close], matching):
             for place, chunk_id in enumerate(ids, 1):
                 scores[chunk_id] += 1 / (RRF_K + place)
 
@@ -99,6 +85,42 @@ async def search(
         for chunk, title in found
     }
     return Result([fragments[i] for i in best if i in fragments], similarity)
+
+
+async def by_meaning(
+    db: AsyncSession, course_id: uuid.UUID, vector: list[float], *, model: str
+) -> list[tuple[uuid.UUID, float]]:
+    """The closest fragments and their cosine similarity."""
+    distance = cosine_distance(Chunk.embedding, vector)
+    rows = await db.execute(
+        _visible(course_id, model)
+        .add_columns(distance)
+        .order_by(distance, Chunk.id)
+        .limit(CANDIDATES)
+    )
+    return [(chunk_id, 1 - far) for chunk_id, far in rows]
+
+
+async def by_words(
+    db: AsyncSession, course_id: uuid.UUID, question: str, *, model: str
+) -> list[uuid.UUID]:
+    words = _any_word(question)
+    found = await db.scalars(
+        _visible(course_id, model)
+        .where(Chunk.tsv.op("@@")(words))
+        .order_by(RANK(Chunk.tsv, words).desc(), Chunk.id)
+        .limit(CANDIDATES)
+    )
+    return list(found)
+
+
+def _visible(course_id: uuid.UUID, model: str) -> Select[uuid.UUID]:
+    """Only published lessons: a student must not learn about a draft from an answer."""
+    return (
+        select(Chunk.id)
+        .join(Lesson, Lesson.id == Chunk.lesson_id)
+        .where(Chunk.course_id == course_id, Lesson.is_published, Chunk.embedding_model == model)
+    )
 
 
 async def index_version(db: AsyncSession, course_id: uuid.UUID) -> str:
