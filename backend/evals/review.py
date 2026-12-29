@@ -8,7 +8,15 @@ import json
 import re
 from pathlib import Path
 
-from evals.dataset import DATA, Homework, Question, Work, load_homework, load_questions
+from evals.dataset import (
+    DATA,
+    Homework,
+    Question,
+    Work,
+    ai_checked,
+    load_homework,
+    load_questions,
+)
 from evals.stand import say
 
 SHEET = Path(__file__).parent / "REVIEW.md"
@@ -23,8 +31,8 @@ _NOTE = "**Замечание:**"
 INTRO = """\
 # Проверка эталонов
 
-Вопросы, ответы и баллы здесь подготовил ИИ. Пока вы их не проверили, оценка качества показывает
-только совпадение с черновиком.
+Вопросы, ответы и баллы здесь подготовил ИИ, и он же по вашей просьбе проверил их ещё раз. Крестики
+ниже ставите только вы. Пока их нет, оценка качества показывает совпадение с эталонами от ИИ.
 
 Как проверять:
 
@@ -70,7 +78,10 @@ def update(data: Path, sheet: Path) -> list[str]:
             f"### {item_id}\n\n- [{tick}] Проверено\n\n{bodies[item_id]}\n\n{_NOTE} {note}".rstrip()
         )
 
-    parts = [INTRO.rstrip(), f"Проверено: {len(ticked)} из {len(bodies)}."]
+    again = len(ai_checked(questions, homework, data))
+    parts = [INTRO.rstrip()]
+    total = len(bodies)
+    parts += [f"Проверено: {len(ticked)} из {total}. Повторно проверил ИИ: {again} из {total}."]
     parts += ["## Вопросы, на которые в материалах есть ответ"]
     parts += [block_of(q.id) for q in questions if q.has_answer]
     parts += ["## Вопросы, на которые в материалах нет ответа"]

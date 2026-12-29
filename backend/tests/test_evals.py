@@ -28,8 +28,10 @@ from evals.dataset import (
     DATA,
     Homework,
     Question,
+    ai_checked,
     contains,
     demo_fragments,
+    fingerprints,
     load_homework,
     load_questions,
 )
@@ -556,3 +558,31 @@ def test_a_correction_made_right_in_the_sheet_is_not_lost(data: Path, tmp_path: 
     sheet.write_text(text, "utf-8")
     assert len(review.update(data, sheet)) == 1
     assert "| Всего | 2 | 10 |" in (tmp_path / "REVIEW.before.md").read_text("utf-8")
+
+
+def test_a_check_by_ai_is_counted_but_never_approves(data: Path, tmp_path: Path) -> None:
+    questions, homework = load_questions(folder=data), load_homework(data)
+    known = fingerprints(questions, homework)
+    (data / "ai_check.json").write_text(json.dumps(known), "utf-8")
+    checked = ai_checked(questions, homework, data)
+    assert len(checked) == 80
+    text = report.render({}, questions, homework, checked)
+    assert "Approved by the owner of the project: 0 of 60 questions and 0 of 20 works." in text
+    assert "Checked a second time by AI: 60 of 60 questions and 20 of 20 works." in text
+    sheet = tmp_path / "REVIEW.md"
+    review.update(data, sheet)
+    assert "Проверено: 0 из 80. Повторно проверил ИИ: 80 из 80." in sheet.read_text("utf-8")
+    assert approved(data) == set()
+
+
+def test_a_changed_reference_or_criterion_loses_the_check_by_ai(data: Path) -> None:
+    questions, homework = load_questions(folder=data), load_homework(data)
+    known = fingerprints(questions, homework)
+    (data / "ai_check.json").write_text(json.dumps(known), "utf-8")
+    questions[0].answer = "Другой ответ"
+    homework.tasks[0].criteria[0].description = "Другой критерий"
+    lost = {questions[0].id} | {w.id for w in homework.works if w.task == homework.tasks[0].id}
+    assert set(known) - ai_checked(questions, homework, data) == lost
+    # A tick of the owner is not a change of the text.
+    questions[1].approved = True
+    assert questions[1].id in ai_checked(questions, homework, data)
