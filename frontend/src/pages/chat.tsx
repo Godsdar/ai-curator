@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, api, type Citation, type Message } from "../api.ts";
 import { useAction, useAuth } from "../auth.tsx";
@@ -48,7 +48,8 @@ function Conversation({ courseId }: { courseId: string }) {
     }
   }
 
-  useEffect(() => {
+  // Before the browser paints: a question typed on an empty page must not go to the old conversation.
+  useLayoutEffect(() => {
     if (threadId === shown.current) return;
     answering.current?.abort();
     shown.current = threadId;
