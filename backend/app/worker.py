@@ -17,11 +17,17 @@ from app.core.logging import configure_logging
 from app.core.process import hide_from_children
 from app.crm.base import Crm
 from app.crm.bitrix import Bitrix
+from app.homework import drafting
 from app.llm.models import Models
 from app.materials.processing import Sessions, mark_failed, mark_waiting, process_material
 from app.materials.storage import FileStorage
 from app.messaging.broker import Consumer, Payload, RetryPolicy, declare
-from app.messaging.topics import CREATE_DEAL, PROCESS_MATERIAL, SEND_NOTIFICATION
+from app.messaging.topics import (
+    CREATE_DEAL,
+    PROCESS_MATERIAL,
+    REVIEW_HOMEWORK,
+    SEND_NOTIFICATION,
+)
 from app.notifications.sending import mark_failed as notification_failed
 from app.notifications.sending import send_notification
 from app.telegram.client import Telegram
@@ -41,6 +47,7 @@ def consumers(
     """A handler for every topic. The CRM and Telegram may be missing: the school decides."""
     return {
         PROCESS_MATERIAL: material_consumer(sessions, settings, models, policy),
+        REVIEW_HOMEWORK: homework_consumer(sessions, models, policy),
         CREATE_DEAL: application_consumer(sessions, crm, policy),
         SEND_NOTIFICATION: notification_consumer(sessions, telegram, settings, policy),
     }
@@ -98,6 +105,19 @@ async def nothing(_: Payload) -> None:
 
 def _id(payload: Payload, name: str = "material_id") -> uuid.UUID:
     return uuid.UUID(payload[name])
+
+
+def homework_consumer(sessions: Sessions, models: Models, policy: RetryPolicy) -> Consumer:
+    async def handle(payload: Payload) -> None:
+        await drafting.draft_review(sessions, models, _id(payload, "submission_id"))
+
+    async def before_retry(payload: Payload) -> None:
+        await drafting.mark_waiting(sessions, _id(payload, "submission_id"))
+
+    async def give_up(payload: Payload) -> None:
+        await drafting.mark_failed(sessions, _id(payload, "submission_id"), "retries_exhausted")
+
+    return Consumer(handle, before_retry=before_retry, give_up=give_up, attempts=policy.attempts)
 
 
 async def run(

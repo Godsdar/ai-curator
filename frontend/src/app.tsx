@@ -4,20 +4,29 @@ import type { Role } from "./api.ts";
 import { AuthProvider, useAction, useAuth } from "./auth.tsx";
 import { ApplicationsPage } from "./pages/applications.tsx";
 import { ApplyPage } from "./pages/apply.tsx";
+import { ChatPage } from "./pages/chat.tsx";
 import { CoursePage } from "./pages/course.tsx";
 import { CoursesPage } from "./pages/courses.tsx";
 import { LessonPage } from "./pages/lesson.tsx";
 import { LoginPage } from "./pages/login.tsx";
+import { QuestionsPage } from "./pages/questions.tsx";
+import { ReviewPage } from "./pages/review.tsx";
+import { ReviewsPage } from "./pages/reviews.tsx";
 import { UsersPage } from "./pages/users.tsx";
 import { ROLE_NAMES } from "./ui.tsx";
 
 // The first section is the start page.
 const SECTIONS: Record<Role, { path: string; name: string }[]> = {
   student: [{ path: "/courses", name: "Мои курсы" }],
-  teacher: [{ path: "/courses", name: "Мои курсы" }],
+  teacher: [
+    { path: "/courses", name: "Мои курсы" },
+    { path: "/reviews", name: "Проверки" },
+    { path: "/questions", name: "Вопросы" },
+  ],
   admin: [
     { path: "/users", name: "Пользователи" },
     { path: "/courses", name: "Курсы" },
+    { path: "/questions", name: "Вопросы" },
     { path: "/applications", name: "Заявки" },
   ],
 };
@@ -53,7 +62,11 @@ function Shell() {
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/courses/:id" element={<ById page={CoursePage} />} />
           <Route path="/lessons/:id" element={<ById page={LessonPage} />} />
+          {user.role === "student" && <Route path="/courses/:id/chat" element={<ById page={ChatPage} />} />}
+          {user.role !== "student" && <Route path="/questions" element={<QuestionsPage />} />}
           {user.role === "admin" && <Route path="/users" element={<UsersPage />} />}
+          {user.role === "teacher" && <Route path="/reviews" element={<ReviewsPage />} />}
+          {user.role === "teacher" && <Route path="/reviews/:id" element={<ById page={ReviewPage} />} />}
           {user.role === "admin" && <Route path="/applications" element={<ApplicationsPage />} />}
           <Route path="*" element={<Navigate to={sections[0]!.path} replace />} />
         </Routes>

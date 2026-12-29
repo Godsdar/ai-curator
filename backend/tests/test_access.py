@@ -18,7 +18,7 @@ from starlette.routing import Route
 from app.core.db import Base
 from app.users.models import Role
 from tests.conftest import Login, MakeClient, MakeUser
-from tests.school import Class, make_class
+from tests.school import Class, criterion_id, make_class
 
 GUEST = "guest"
 ANYONE: set[str] = {GUEST, *Role}
@@ -62,6 +62,16 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/handoffs"): STAFF,
     ("POST", "/api/handoffs/{handoff_id}/answer"): STAFF,
     ("POST", "/api/handoffs/{handoff_id}/close"): STAFF,
+    ("GET", "/api/lessons/{lesson_id}/assignments"): SIGNED_IN,
+    ("POST", "/api/lessons/{lesson_id}/assignments"): STAFF,
+    ("PATCH", "/api/assignments/{assignment_id}"): STAFF,
+    ("GET", "/api/assignments/{assignment_id}"): STUDENT,
+    ("POST", "/api/assignments/{assignment_id}/submissions"): STUDENT,
+    ("GET", "/api/me/submissions"): STUDENT,
+    ("GET", "/api/me/submissions/{submission_id}"): STUDENT,
+    ("GET", "/api/reviews/queue"): STAFF,
+    ("GET", "/api/reviews/{submission_id}"): STAFF,
+    ("POST", "/api/reviews/{submission_id}/publish"): STAFF,
     ("GET", "/api/applications/courses"): ANYONE,
     ("POST", "/api/applications"): ANYONE,
     ("GET", "/api/admin/applications"): ADMIN,
@@ -146,6 +156,25 @@ OWN_ONLY: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/messages/{question_id}/handoff"): {},
     ("POST", "/api/handoffs/{handoff_id}/answer"): {"json": {"text": "Чужой ответ"}},
     ("POST", "/api/handoffs/{handoff_id}/close"): {},
+    ("GET", "/api/lessons/{lesson_id}/assignments"): {},
+    ("POST", "/api/lessons/{lesson_id}/assignments"): {
+        "json": {
+            "title": "Чужое задание",
+            "instructions_md": "Текст",
+            "criteria": [{"title": "Смысл", "description": "Верно", "max_score": 5}],
+        }
+    },
+    ("PATCH", "/api/assignments/{assignment_id}"): {"json": {"title": "Взломано"}},
+    ("GET", "/api/assignments/{assignment_id}"): {},
+    ("POST", "/api/assignments/{assignment_id}/submissions"): {"json": {"text": "Чужая работа"}},
+    ("GET", "/api/me/submissions/{submission_id}"): {},
+    ("GET", "/api/reviews/{submission_id}"): {},
+    ("POST", "/api/reviews/{submission_id}/publish"): {
+        "json": {
+            "draft_id": None,
+            "items": [{"criterion_id": str(criterion_id("a")), "score": 5}],
+        }
+    },
 }
 
 

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.courses.models import Course, Lesson
 from app.courses.schemas import CourseCreate
 from app.courses.service import add_member, create_course
+from app.demo.homework import seed_assignment
 from app.materials.service import Upload, upload
 from app.materials.storage import FileStorage
 from app.users.models import Role, User
@@ -52,6 +53,7 @@ async def seed_course(db: AsyncSession, storage: FileStorage, *, limit: int) -> 
     for lesson, (_, file) in zip(lessons, LESSONS, strict=True):
         body = _stream((HERE / "materials" / file).read_bytes())
         await upload(db, storage, teacher, lesson.id, Upload(file, body), limit=limit)
+    await seed_assignment(db, lessons[1].id)
     return True
 
 

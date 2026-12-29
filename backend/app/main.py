@@ -18,6 +18,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import OriginCheckMiddleware, RequestContextMiddleware
 from app.courses.router import router as courses_router
 from app.crm.router import router as crm_router
+from app.homework.router import router as homework_router
 from app.llm.models import Models
 from app.materials.router import router as materials_router
 from app.materials.storage import FileStorage
@@ -33,6 +34,7 @@ ROUTERS = (
     courses_router,
     materials_router,
     chat_router,
+    homework_router,
     applications_router,
     crm_router,
     telegram_router,

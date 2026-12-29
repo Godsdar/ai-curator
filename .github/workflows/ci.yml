@@ -57,6 +57,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make env
+      # An imitation of Ollama: real models weigh seven gigabytes. The last value of a name wins.
+      - run: |
+          cat >> .env <<'END'
+          COMPOSE_PROFILES=imitation
+          OLLAMA_URL=http://fake-ollama:11434
+          MIN_SIMILARITY=0.1
+          END
       - run: make up
       - run: make demo
       - run: python3 scripts/smoke.py

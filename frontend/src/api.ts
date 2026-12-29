@@ -73,6 +73,132 @@ export type Members = "teachers" | "students";
 export type CourseChanges = Partial<Pick<Course, "title" | "description" | "is_published">>;
 export type LessonChanges = Partial<Pick<Lesson, "title" | "body_md" | "is_published">>;
 
+export type HandoffStatus = "open" | "answered" | "closed";
+
+export interface Citation {
+  /** The number in the text of the answer: [1]. */
+  marker: number;
+  lesson_id: string;
+  lesson_title: string;
+  quote: string;
+  heading_path: string[];
+  page_from: number | null;
+  page_to: number | null;
+}
+
+export interface Message {
+  id: string;
+  author: "student" | "assistant" | "teacher";
+  status: "streaming" | "complete" | "refused" | "interrupted" | "failed";
+  content: string;
+  reply_to_id: string | null;
+  created_at: string;
+  citations: Citation[];
+  handoff: HandoffStatus | null;
+}
+
+export interface Thread {
+  id: string;
+  course_id: string;
+  created_at: string;
+  title: string;
+}
+
+/** What the curator sends while answering. */
+export type AnswerEvent =
+  | { name: "meta"; data: { question_id: string; answer_id: string } }
+  | { name: "delta"; data: { text: string } }
+  | { name: "citation"; data: Citation }
+  | { name: "refusal"; data: { reason: string; text: string } }
+  | { name: "done"; data: { text: string } }
+  | { name: "error"; data: { message: string } };
+
+export interface Handoff {
+  id: string;
+  status: HandoffStatus;
+  reason: "no_material" | "no_answer" | "no_citation" | "student_asked";
+  created_at: string;
+  course_id: string;
+  course_title: string;
+  student_name: string;
+  question: string;
+  curator_answer: string | null;
+  teacher_answer: string | null;
+}
+
+export interface CriterionValues {
+  title: string;
+  description: string;
+  max_score: number;
+}
+
+export interface Criterion extends CriterionValues {
+  id: string;
+}
+
+export interface AssignmentValues {
+  title: string;
+  instructions_md: string;
+  due_at: string | null;
+  max_attempts: number;
+  is_published: boolean;
+}
+
+export interface Assignment extends AssignmentValues {
+  id: string;
+  criteria: Criterion[];
+  criteria_locked: boolean;
+}
+
+/** What a student knows about a work. There is nothing about a draft here, and the server sends nothing. */
+export interface Submission {
+  id: string;
+  attempt_no: number;
+  submitted_at: string;
+  status: "under_review" | "reviewed";
+}
+
+export interface Result {
+  summary: string;
+  published_at: string;
+  total: number;
+  max_total: number;
+  items: { title: string; max_score: number; score: number; quote: string; comment: string }[];
+}
+
+export type SubmissionDetails = Submission & { text: string; result: Result | null };
+
+export interface QueueItem {
+  submission_id: string;
+  course_title: string;
+  lesson_title: string;
+  assignment_title: string;
+  student_name: string;
+  attempt_no: number;
+  submitted_at: string;
+  due_at: string | null;
+  status: "submitted" | "drafting" | "draft_ready" | "draft_failed" | "published";
+}
+
+export interface Review extends QueueItem {
+  text: string;
+  instructions_md: string;
+  criteria: Criterion[];
+  draft: {
+    id: string;
+    injection_suspected: boolean;
+    items: { criterion_id: string; score: number; quote: string; quote_found: boolean; comment: string }[];
+  } | null;
+  result: Result | null;
+}
+
+export interface Decision {
+  /** The draft that was on the screen: this is how its quality is measured later. */
+  draft_id: string | null;
+  summary: string;
+  items: { criterion_id: string; score: number; quote: string; comment: string }[];
+}
+
 export type OpenCourse = Pick<Course, "id" | "title" | "description">;
 
 export interface NewApplication {
@@ -145,6 +271,11 @@ function request<T>(method: string, path: string, body?: unknown): Promise<T> {
 }
 
 async function send<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await open(path, init);
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+async function open(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, init);
@@ -152,7 +283,25 @@ async function send<T>(path: string, init: RequestInit): Promise<T> {
     throw new ApiError(0, "network", "Нет связи с сервером. Проверьте интернет");
   }
   if (!response.ok) throw await toError(response);
-  return (response.status === 204 ? undefined : await response.json()) as T;
+  return response;
+}
+
+/** Server-sent events. EventSource cannot send a POST, so the stream is read by hand. */
+async function* events(response: Response): AsyncGenerator<AnswerEvent> {
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let text = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    text += value;
+    const blocks = text.split("\n\n");
+    // The last one may still be on its way.
+    text = blocks.pop()!;
+    for (const block of blocks) {
+      const [event, data] = block.split("\n");
+      yield { name: event!.slice("event: ".length), data: JSON.parse(data!.slice("data: ".length)) } as AnswerEvent;
+    }
+  }
 }
 
 export const api = {
@@ -197,6 +346,34 @@ export const api = {
   retryMaterial: (id: string) => request<Material>("POST", `/materials/${id}/retry`),
   deleteMaterial: (id: string) => request<void>("DELETE", `/materials/${id}`),
 
+  threads: (courseId: string) => request<{ items: Thread[] }>("GET", `/courses/${courseId}/threads`),
+  createThread: (courseId: string) => request<Thread>("POST", `/courses/${courseId}/threads`),
+  thread: (id: string) => request<Thread & { messages: Message[] }>("GET", `/threads/${id}`),
+  // The page makes the id: the same question sent twice stays one question.
+  ask: async (threadId: string, text: string, signal: AbortSignal) =>
+    events(await open(`/threads/${threadId}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, client_message_id: crypto.randomUUID() }),
+      signal,
+    })),
+  askTeacher: (questionId: string) => request<void>("POST", `/messages/${questionId}/handoff`),
+  handoffs: (status: HandoffStatus) =>
+    request<{ items: Handoff[]; open: number }>("GET", `/handoffs?status=${status}`),
+  answerHandoff: (id: string, text: string) => request<void>("POST", `/handoffs/${id}/answer`, { text }),
+  closeHandoff: (id: string) => request<void>("POST", `/handoffs/${id}/close`),
+  assignments: (lessonId: string) => request<{ items: Assignment[] }>("GET", `/lessons/${lessonId}/assignments`),
+  createAssignment: (lessonId: string, values: AssignmentValues & { criteria: CriterionValues[] }) =>
+    request<Assignment>("POST", `/lessons/${lessonId}/assignments`, values),
+  updateAssignment: (id: string, values: AssignmentValues & { criteria?: CriterionValues[] }) =>
+    request<Assignment>("PATCH", `/assignments/${id}`, values),
+  assignment: (id: string) => request<Assignment & { submissions: Submission[] }>("GET", `/assignments/${id}`),
+  submitWork: (assignmentId: string, text: string) =>
+    request<Submission>("POST", `/assignments/${assignmentId}/submissions`, { text }),
+  submission: (id: string) => request<SubmissionDetails>("GET", `/me/submissions/${id}`),
+  reviewQueue: () => request<{ items: QueueItem[]; waiting: number }>("GET", "/reviews/queue"),
+  review: (id: string) => request<Review>("GET", `/reviews/${id}`),
+  publishReview: (id: string, decision: Decision) => request<Review>("POST", `/reviews/${id}/publish`, decision),
   openCourses: () => request<{ items: OpenCourse[] }>("GET", "/applications/courses"),
   apply: (application: NewApplication) => request<void>("POST", "/applications", application),
   applications: (status: CrmStatus | "", offset: number, limit: number) =>

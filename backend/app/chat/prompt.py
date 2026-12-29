@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.llm.base import Prompt
+from app.llm.tags import Tags
 from app.retrieval.search import Fragment
 
 VERSION = "chat-1"
@@ -28,7 +29,7 @@ SYSTEM = f"""\
 _MARKER = re.compile(r"\[\d+(?:\s*,\s*\d+)*\]")
 # Brackets in code are not links: SELECT names[1].
 _CODE = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
-_OUR_TAG = re.compile(r"<(?=/?\s*(?:фрагмент|беседа|вопрос|ученик|куратор)\b)", re.IGNORECASE)
+_TAGS = Tags("фрагмент", "беседа", "вопрос", "ученик", "куратор")
 
 
 @dataclass(frozen=True)
@@ -39,25 +40,19 @@ class Exchange:
 
 def build(question: str, fragments: Sequence[Fragment], history: Sequence[Exchange]) -> Prompt:
     parts = [
-        f'<фрагмент номер="{number}" урок="{_clean(f.lesson_title, attribute=True)}" '
-        f'раздел="{_clean(" / ".join(f.heading_path), attribute=True)}">\n'
-        f"{_clean(f.text)}\n</фрагмент>"
+        f'<фрагмент номер="{number}" урок="{_TAGS.escape_attribute(f.lesson_title)}" '
+        f'раздел="{_TAGS.escape_attribute(" / ".join(f.heading_path))}">\n'
+        f"{_TAGS.escape(f.text)}\n</фрагмент>"
         for number, f in enumerate(fragments, 1)
     ]
     if history:
         lines = [
-            f"<ученик>{_clean(e.question)}</ученик>\n<куратор>{_clean(e.answer)}</куратор>"
+            f"<ученик>{_TAGS.escape(e.question)}</ученик>\n<куратор>{_TAGS.escape(e.answer)}</куратор>"
             for e in history
         ]
         parts.append("<беседа>\n" + "\n".join(lines) + "\n</беседа>")
-    parts.append(f"<вопрос>\n{_clean(question)}\n</вопрос>")
+    parts.append(f"<вопрос>\n{_TAGS.escape(question)}\n</вопрос>")
     return Prompt(system=SYSTEM, user="\n\n".join(parts), version=VERSION, max_tokens=MAX_TOKENS)
-
-
-def _clean(text: str, *, attribute: bool = False) -> str:
-    """Nobody can close our tag from the inside and continue as if it were our own text."""
-    text = _OUR_TAG.sub("‹", text)
-    return text.replace('"', "'") if attribute else text
 
 
 def is_refusal(answer: str) -> bool:

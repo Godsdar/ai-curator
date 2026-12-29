@@ -48,7 +48,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-packages = ["app", "mocks", "tests"]
+packages = ["app", "evals", "mocks", "tests"]
 
 [[tool.mypy.overrides]]
 module = ["testcontainers.*", "pymorphy3.*"]
