@@ -279,6 +279,7 @@ mark::after { content: attr(data-criteria); margin-left: 0.15em; color: var(--pe
 @media (max-width: 64rem) {
   .review { grid-template-columns: minmax(0, 1fr); }
   .work { position: static; max-height: none; }
+}
 
 /* Applications and Telegram. */
 .sheet-apply .page { padding-top: 10vh; }
@@ -302,6 +303,17 @@ input[type="checkbox"]:focus-visible { outline: 3px solid var(--pen); outline-of
 @media (max-width: 48rem) {
   .sheet-apply .page { padding-top: 1.5rem; }
   .sheet-apply .margin { padding-top: 1rem; }
+}
+
+/* Models. */
+.place { display: grid; gap: 0.5rem; }
+.check { margin-top: 1rem; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.5rem 1.5rem; margin: 1rem 0; }
+.facts dt { color: var(--pencil); }
+.facts dd { margin: 0; }
+@media (max-width: 48rem) {
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .facts dd + dt { margin-top: 0.75rem; }
 }
 
 section > .scroll, section > .scroll ~ p { margin-top: 1rem; }

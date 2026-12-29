@@ -275,7 +275,8 @@ def test_ordinary_work_raises_no_alarm(work: str) -> None:
 
 def test_lessons_and_materials_raise_no_alarm() -> None:
     files = list(Path(demo.__file__).parent.rglob("*.md"))
-    assert len(files) == 6
+    # Ten lessons and the files of eight of them. The other two are a PDF and a DOCX.
+    assert len(files) == 18
     assert [f.name for f in files if has_orders(f.read_text(encoding="utf-8"))] == []
 
 

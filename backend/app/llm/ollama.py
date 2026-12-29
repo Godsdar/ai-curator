@@ -10,6 +10,9 @@ from app.llm.base import LLMRejected, LLMUnavailable, Prompt, Usage
 
 # Five fragments, a short history and the answer. The default of Ollama silently cuts long prompts.
 CONTEXT = 16_384
+# By default a model leaves the memory after five quiet minutes, and the next student waits
+# 4-10 seconds more while it loads. Decision D47.
+KEEP_LOADED = "30m"
 
 
 class Ollama:
@@ -35,6 +38,7 @@ class Ollama:
             ],
             "stream": True,
             "think": False,
+            "keep_alive": KEEP_LOADED,
             "options": {"temperature": 0, "num_ctx": CONTEXT, "num_predict": prompt.max_tokens},
             **more,
         }
@@ -78,9 +82,8 @@ class OllamaEmbedder:
         for start in range(0, len(texts), self.BATCH):
             batch = list(texts[start : start + self.BATCH])
             try:
-                reply = await self._http.post(
-                    "/api/embed", json={"model": self.model, "input": batch}
-                )
+                body = {"model": self.model, "input": batch, "keep_alive": KEEP_LOADED}
+                reply = await self._http.post("/api/embed", json=body)
                 reply.raise_for_status()
                 found: list[list[float]] = reply.json()["embeddings"]
             except (httpx.HTTPError, ValueError, KeyError) as exc:

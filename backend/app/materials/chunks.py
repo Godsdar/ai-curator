@@ -6,9 +6,9 @@ from dataclasses import dataclass
 
 from app.materials.extract import Block
 
-# About a third of a page. Small enough to point at a place, large enough to keep the sense.
-# To be tuned in stage 5 on the evaluation set.
-MAX_CHARS = 1500
+# About a quarter of a page. Small enough to point at a place, large enough to keep the sense.
+# A local model reads five full ones in about seven seconds. Decision D46.
+MAX_CHARS = 1000
 
 
 @dataclass

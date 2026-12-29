@@ -1,4 +1,4 @@
-.PHONY: env up demo down logs check check-backend check-frontend
+.PHONY: env up demo down logs eval approve check check-backend check-frontend
 
 # Create .env with random passwords
 env:
@@ -19,6 +19,18 @@ down:
 
 logs:
 	docker compose logs --follow api worker scheduler bot migrate
+
+# Ask the reference set and write backend/evals/RESULTS.md. Needs Docker and Ollama.
+# An interrupted run continues. MODEL=name measures one model, AGAIN=1 asks everything anew
+# into a new file, NOTE="text" goes to the report.
+eval:
+	@cd backend && \
+	APP_ANTHROPIC_API_KEY="$${ANTHROPIC_API_KEY:-$$(sed -n 's/^ANTHROPIC_API_KEY=//p' ../.env 2>/dev/null)}" \
+	uv run python -m evals.run $(if $(MODEL),--model "$(MODEL)") $(if $(AGAIN),--again) $(if $(NOTE),--note "$(NOTE)")
+
+# Take over the ticks and notes from backend/evals/REVIEW.md, or create the file
+approve:
+	@cd backend && uv run python -m evals.review
 
 # Linters, types, tests and build. CI also starts the stack and looks for secrets.
 check: check-backend check-frontend
