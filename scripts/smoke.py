@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 from urllib.parse import quote
 
@@ -130,6 +131,55 @@ check("file above the limit", (status, reply["error"]["message"]), (413, "Фай
 for item in (material, broken):
     removed = call("DELETE", f"/api/materials/{item['id']}", Cookie=cookies["teacher"])[0]
     check(f"{item['original_name']} is deleted", removed, 204)
+
+# The curator. In CI the model is an imitation, but the way of the answer is the real one.
+def ask(text):
+    """The events of an answer and the number of moments at which something arrived."""
+    thread = json.loads(call("POST", f"/api/courses/{course}/threads", Cookie=cookies["student"])[2])
+    body = json.dumps({"text": text, "client_message_id": str(uuid.uuid4())}).encode()
+    request = urllib.request.Request(
+        f"{SITE}/api/threads/{thread['id']}/messages", data=body,
+        headers={"Content-Type": "application/json", "Origin": SITE, "Cookie": cookies["student"]},
+    )
+    events, moments, last = {}, 0, 0
+    with urllib.request.urlopen(request, timeout=200) as response:
+        for line in response:
+            # What Nginx had collected would be read within microseconds.
+            moments += time.monotonic() - last > 0.01
+            last = time.monotonic()
+            if line.startswith(b"event: "):
+                name = line[7:].strip().decode()
+            elif line.startswith(b"data: "):
+                events[name] = json.loads(line[6:])
+    return events, moments
+
+
+# A new ending every time: the same question would get a ready answer from the cache.
+events, moments = ask(f"Почему индекс ускоряет поиск? {secrets.token_hex(4)}")
+check("answer has a link to a lesson", events.get("citation", {}).get("lesson_id") in lessons, True)
+check("answer ends properly", "done" in events and "error" not in events, True)
+check("answer arrives in pieces", moments > 3, True)
+
+# A refusal is never cached. No random ending here: the imitation might find it similar to something.
+question = "Расписание каникул"
+known = {h["id"] for h in get("/api/handoffs", "teacher")[1]["items"]}
+events, _ = ask(question)
+check("question about something else", events.get("refusal", {}).get("reason"), "no_material")
+waiting = [h for h in get("/api/handoffs", "teacher")[1]["items"] if h["id"] not in known]
+check("the teacher sees it", [h["question"] for h in waiting], [question])
+for item in waiting:
+    path = f"/api/handoffs/{item['id']}/close"
+    check("the teacher closes it", call("POST", path, Cookie=cookies["teacher"])[0], 204)
+
+# The numbers for Prometheus are for the school only.
+for path in ("/metrics", "/api/metrics", "/api/../metrics", "/api/health/%2e%2e/%2e%2e/metrics"):
+    check(f"closed: {path}", "curator_" in call("GET", path)[2], False)
+
+if SITE.startswith("https://"):
+    check("HSTS", call("GET", "/")[1].get("Strict-Transport-Security"), "max-age=63072000")
+    reply = call("POST", "/api/auth/login",
+                 {"email": "student@demo.example", "password": ENV["DEMO_PASSWORD"]})
+    check("the cookie never leaves over http", "Secure" in (reply[1].get("Set-Cookie") or ""), True)
 
 # A forged X-Forwarded-For must not give an extra attempt.
 # A new address every time, so that a repeated run does not hit the previous counter.

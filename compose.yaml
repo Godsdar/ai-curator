@@ -3,6 +3,8 @@ name: ai-curator
 x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:?is not set, run "make env"}
   APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+  # Not published and unknown to Nginx: only Prometheus reads it.
+  APP_METRICS_PORT: 9000
   APP_DATABASE_URL: postgresql+asyncpg://curator:${POSTGRES_PASSWORD:?is not set, run "make env"}@postgres:5432/curator
   APP_REDIS_URL: redis://redis:6379/0
   APP_ALLOWED_ORIGINS: '["${PUBLIC_ORIGIN:?is not set, run "make env"}"]'
@@ -139,6 +141,81 @@ services:
       api: { condition: service_healthy }
     restart: unless-stopped
 
+  # Ollama in a container: for a server, where there is no graphics card anyway. Decision D15.
+  # Turned on by COMPOSE_PROFILES=ollama together with OLLAMA_URL=http://ollama:11434.
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:0.40.26
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "ls"]
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+
+  # Downloads the model for vectors, 1.2 GB. When it is already here, takes a second.
+  ollama-model:
+    profiles: [ollama]
+    image: ollama/ollama:0.40.26
+    entrypoint: ["ollama", "pull", "bge-m3"]
+    environment:
+      OLLAMA_HOST: ollama:11434
+    depends_on:
+      ollama: { condition: service_healthy }
+
+  # Turned on by COMPOSE_PROFILES=monitoring. Grafana: http://localhost:3001, user admin.
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.13.7
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--config.auto-reload"]
+    volumes:
+      - ./infra/prometheus:/etc/prometheus:ro
+      - prometheus:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?is not set, run "make env"}
+      # Nothing is sent to or downloaded from the makers of Grafana.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_LOG_LEVEL: warn
+      GF_USERS_DEFAULT_LANGUAGE: ru-RU
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/health.json
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    ports:
+      # Only for this computer. On a server: ssh -L 3001:127.0.0.1:3001 server
+      - "127.0.0.1:3001:3000"
+    restart: unless-stopped
+
+  # Starts only on request: make backup, make restore. In production also once a day.
+  backup:
+    profiles: [backup]
+    # The image of the database: pg_dump must not be older than the server.
+    image: pgvector/pgvector:1.0.0-pg18
+    entrypoint: ["bash", "/scripts/backup.sh"]
+    command: ["once"]
+    environment:
+      PGHOST: postgres
+      PGUSER: curator
+      PGPASSWORD: ${POSTGRES_PASSWORD:?is not set, run "make env"}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
+    volumes:
+      - ./infra/backup:/scripts:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - materials:/materials
+    depends_on:
+      postgres: { condition: service_healthy }
+
   # IMITATION of Ollama for CI and for a look at the interface without a real model.
   # It repeats the materials word for word. Turned on by COMPOSE_PROFILES=imitation.
   fake-ollama:
@@ -170,3 +247,6 @@ volumes:
   postgres:
   rabbitmq:
   materials:
+  prometheus:
+  grafana:
+  ollama:
