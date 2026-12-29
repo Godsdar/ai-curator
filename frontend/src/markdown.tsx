@@ -1,8 +1,22 @@
+import type { ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-/** Text written by a teacher. HTML in it is shown as text, dangerous links are removed. */
-export function Text({ children }: { children: string }) {
+const CITE = "#cite-";
+// Every second part is code: names[1] in an example is not a link to a source.
+const CODE = /(```[\s\S]*?```|`[^`\n]*`)/;
+
+interface Props {
+  children: string;
+  /** Turns [1] into a button that shows the source. */
+  cite?: (marker: number) => ReactNode;
+}
+
+/** Text written by a teacher or the curator. HTML in it is shown as text, dangerous links are removed. */
+export function Text({ children, cite }: Props) {
+  const source = cite
+    ? children.split(CODE).map((part, i) => (i % 2 ? part : part.replace(/\[(\d+)\]/g, `[$1](${CITE}$1)`))).join("")
+    : children;
   return (
     <div className="prose">
       <Markdown remarkPlugins={[remarkGfm]} components={{
@@ -12,7 +26,9 @@ export function Text({ children }: { children: string }) {
         // A wide table or code scrolls on its own, and the keyboard can reach it.
         pre: ({ children }) => <pre tabIndex={0}>{children}</pre>,
         table: ({ children }) => <div className="scroll" tabIndex={0}><table>{children}</table></div>,
-      }}>{children}</Markdown>
+        a: ({ children, href }) =>
+          cite && href?.startsWith(CITE) ? cite(Number(href.slice(CITE.length))) : <a href={href}>{children}</a>,
+      }}>{source}</Markdown>
     </div>
   );
 }
