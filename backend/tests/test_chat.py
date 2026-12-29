@@ -352,10 +352,10 @@ async def test_closed_page_does_not_leave_an_endless_answer(
     async for event in events:
         if event.name == "delta":
             break
-    await events.aclose()  # type: ignore[attr-defined]
+    await events.aclose()
     await db.refresh(row)
     assert (row.status, row.content) == (MessageStatus.INTERRUPTED, "")
-    # The call is logged even though nobody saw the end of the answer.
+    # The call is logged even though nobody saw the end of the answer, and it is logged by now.
     statuses = await db.scalars(select(LlmCall.status).order_by(LlmCall.created_at))
     assert statuses.all() == ["ok", "error"]
 
@@ -379,7 +379,7 @@ async def test_page_closed_after_saving_does_not_erase_the_answer(
     async for event in events:
         if event.name == "citation":
             break
-    await events.aclose()  # type: ignore[attr-defined]
+    await events.aclose()
     await db.refresh(row)
     assert (row.status, bool(row.content)) == (MessageStatus.COMPLETE, True)
 

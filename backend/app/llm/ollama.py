@@ -1,7 +1,7 @@
 """The local model and the vectors: Ollama. Nothing leaves the school's own machine."""
 
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from typing import Any
 
 import httpx
@@ -22,14 +22,13 @@ class Ollama:
         self._http = http
         self.model = model
 
-    async def stream(self, prompt: Prompt, usage: Usage) -> AsyncIterator[str]:
-        async for part in self._chat(prompt, usage):
-            yield part
+    def stream(self, prompt: Prompt, usage: Usage) -> AsyncGenerator[str, None]:
+        return self._chat(prompt, usage)
 
     async def json(self, prompt: Prompt, schema: dict[str, Any], usage: Usage) -> str:
         return "".join([part async for part in self._chat(prompt, usage, format=schema)])
 
-    async def _chat(self, prompt: Prompt, usage: Usage, **more: Any) -> AsyncIterator[str]:
+    async def _chat(self, prompt: Prompt, usage: Usage, **more: Any) -> AsyncGenerator[str, None]:
         body = {
             "model": self.model,
             "messages": [

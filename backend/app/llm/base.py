@@ -3,7 +3,7 @@
 Business code depends only on this file. Which model answers is a setting, see models.py.
 """
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -49,8 +49,11 @@ class Provider(Protocol):
     name: str
     model: str
 
-    def stream(self, prompt: Prompt, usage: Usage) -> AsyncIterator[str]:
-        """Pieces of the answer. The usage is filled in by the end of the stream."""
+    def stream(self, prompt: Prompt, usage: Usage) -> AsyncGenerator[str, None]:
+        """Pieces of the answer. The usage is filled in by the end of the stream.
+
+        Closing it closes the connection: nobody pays for words that nobody reads.
+        """
         ...
 
     async def json(self, prompt: Prompt, schema: dict[str, Any], usage: Usage) -> str:

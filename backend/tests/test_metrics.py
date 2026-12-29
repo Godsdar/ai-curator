@@ -125,7 +125,7 @@ async def test_closed_page_is_counted_once(
     async for event in events:
         if event.name == last_event:
             break
-    await events.aclose()  # type: ignore[attr-defined]
+    await events.aclose()
     assert answers() == before | {(result, ""): before[result, ""] + 1}
 
 

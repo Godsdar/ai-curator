@@ -1,6 +1,7 @@
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
@@ -90,8 +91,9 @@ async def close_handoff(user: StaffUser, db: Db, handoff_id: uuid.UUID) -> None:
     await service.close_handoff(db, user, handoff_id)
 
 
-async def _encode(events: AsyncIterator[Event]) -> AsyncIterator[str]:
-    async for event in events:
-        # JSON has no line breaks inside, so one event is always one data line.
-        data = json.dumps(event.data, ensure_ascii=False, default=str)
-        yield f"event: {event.name}\ndata: {data}\n\n"
+async def _encode(events: AsyncGenerator[Event, None]) -> AsyncIterator[str]:
+    async with aclosing(events):
+        async for event in events:
+            # JSON has no line breaks inside, so one event is always one data line.
+            data = json.dumps(event.data, ensure_ascii=False, default=str)
+            yield f"event: {event.name}\ndata: {data}\n\n"
