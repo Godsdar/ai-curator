@@ -10,10 +10,15 @@ def storable(value: str) -> str:
     return value
 
 
-def human_name(value: str) -> str:
-    """A name needs a visible letter and no line breaks or other control characters."""
-    if not any(char.isalpha() for char in value):
-        raise ValueError("no letters")
+def single_line(value: str) -> str:
+    """No line breaks or other control characters."""
     if any(unicodedata.category(char) in {"Cc", "Cs"} for char in value):
         raise ValueError("unsupported characters")
     return value
+
+
+def human_name(value: str) -> str:
+    """A name needs a visible letter."""
+    if not any(char.isalpha() for char in value):
+        raise ValueError("no letters")
+    return single_line(value)

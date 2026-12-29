@@ -1,5 +1,7 @@
 import json
 import logging
+import subprocess
+import sys
 
 import httpx
 import pytest
@@ -9,14 +11,14 @@ from sqlalchemy import text
 
 from app import cli
 from app.core.config import Settings
-from app.core.db import create_engine
+from app.core.db import Base, create_engine
 from app.core.logging import JsonFormatter
 from app.core.middleware import RequestContextMiddleware
 from app.main import create_app
 
 
 def test_missing_setting_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("APP_DATABASE_URL", "APP_REDIS_URL", "APP_ALLOWED_ORIGINS"):
+    for name in ("APP_DATABASE_URL", "APP_REDIS_URL", "APP_ALLOWED_ORIGINS", "APP_STORAGE_DIR"):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(ValidationError) as caught:
         Settings()
@@ -24,6 +26,7 @@ def test_missing_setting_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
         "database_url",
         "redis_url",
         "allowed_origins",
+        "storage_dir",
     }
 
 
@@ -126,3 +129,32 @@ def test_mistyped_administrator_password_is_refused(
     monkeypatch.setattr("sys.argv", argv)
     with pytest.raises(SystemExit, match="do not match"):
         cli.main()
+
+
+@pytest.mark.parametrize("module", ["main", "worker", "scheduler", "cli"])
+def test_every_process_knows_all_tables(module: str) -> None:
+    """The tests import everything, so only a separate process shows a missing import."""
+    code = (
+        f"import app.{module}, app.core.db as db\n"
+        "tables = db.Base.metadata.sorted_tables\n"
+        "assert all(key.column is not None for t in tables for key in t.foreign_keys)\n"
+        "print(*sorted(t.name for t in tables))"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)  # noqa: S603
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.split() == sorted(Base.metadata.tables)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS has no /proc")
+@pytest.mark.parametrize("is_hidden", [False, True])
+def test_child_cannot_read_our_environment(is_hidden: bool) -> None:
+    child = "import os; open(f'/proc/{os.getppid()}/environ').read()"
+    code = (
+        "import subprocess, sys\n"
+        "from app.core.process import hide_from_children\n"
+        f"if {is_hidden}: hide_from_children()\n"
+        f"sys.exit(subprocess.run([sys.executable, '-c', {child!r}]).returncode)"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)  # noqa: S603
+    assert (run.returncode != 0) == is_hidden
+    assert ("PermissionError" in run.stderr) == is_hidden

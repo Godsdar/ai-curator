@@ -24,7 +24,8 @@ Format: decision, options, why it was chosen, what is bad about it. All entries 
 - **Why.** The delay has been built in since version 4.3, and the documentation recommends it over the TTL scheme. Celery would hide exactly what I need to be able to explain.
 - **Downsides.** Tied to version 4.3 and later. The delay grows linearly, not exponentially.
 - **Trap.** According to the table in the release notes, `basic.nack` does not increase the failure counter, while `basic.reject` does. With `nack` the delivery limit never triggers and a broken message goes round in circles.
-- **Check.** Stage 2: a test on a real broker that the message reaches the dead-letter queue.
+- **Check.** Done in stage 2 on RabbitMQ 4.4.2. With `reject` a message was delivered 4 times with a limit of 3, so the limit counts repeats, not attempts, and then it moved to the dead-letter queue. With `nack` it came back 5,361 times in 6 seconds and never left. On the full stack with the real pauses, five attempts came 30, 60, 90 and 120 seconds apart.
+- **Side effect.** The pause also applies when a worker is killed: its file waits about 30 seconds before another attempt.
 
 ## D4. A session in a cookie, not a JWT
 
@@ -130,6 +131,8 @@ No new services, only libraries and tools:
 | testcontainers | PostgreSQL and RabbitMQ in tests |
 | React Router | Page addresses |
 | email-validator | Email format check |
+| react-markdown, remark-gfm | Lesson text with tables. HTML in it stays text, dangerous links are removed |
+| cryptography | PDF files encrypted with AES: many open without a password and only restrict printing |
 | happy-dom, Testing Library | Interface tests in `bun test` |
 | Golos Text, Literata | Fonts with Cyrillic, kept in the project: no requests to Google |
 | gitleaks (CI only) | Finds keys added by accident |
@@ -196,7 +199,7 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Decision.** 3 seconds to connect to PostgreSQL, 10 for a query, 3 for Nginx to reach the API. The answer is a 503 in the usual error format, with one line in the log instead of a traceback. Migrations have no time limit on queries.
 - **Options.** Default settings.
 - **Why.** With the defaults a paused database held every request for 60 seconds until Nginx gave up, and the API could not stop cleanly.
-- **Downsides.** A legitimate query longer than 10 seconds fails. The worker in stage 2 will need its own limit.
+- **Downsides.** A legitimate query longer than 10 seconds fails. The worker has the same limit; the largest file so far, 3,300 fragments, is saved well within it.
 
 ## D25. The page stays in memory when the session ends
 
@@ -204,3 +207,57 @@ The frontend is built with Bun, without Vite. The downside: fewer ready-made exa
 - **Options.** Drop the page; save a draft in `localStorage`.
 - **Why.** Losing a filled-in form is bad now and will be worse with homework in stage 4. `localStorage` would leave personal data on a shared computer after the browser is closed.
 - **Downsides.** Until someone signs in or closes the tab, the data is in the memory of the browser, and developer tools can show it. Pressing "Sign out" removes the page.
+
+# Stage 2 (28 December 2026)
+
+## D26. The upload is the file itself, not a form
+
+- **Decision.** The request body is the file, its name is in the `Content-Disposition` header. The API checks permissions, returns the database connection, and only then reads the body, counting bytes and the checksum on the way to disk.
+- **Options.** `multipart/form-data`; a direct upload to S3-like storage.
+- **Why.** With a form, FastAPI reads the whole file before the handler starts, so an outsider could make the server store 20 MB before being refused. It also needs one more library. The type is decided by content, because the name and `Content-Type` come from the user.
+- **Downsides.** A plain HTML form cannot send such a request, only a script. One file per request.
+- **Behind Nginx.** Nginx still receives the whole file before the API sees the request. That is on purpose: a slow client occupies Nginx, not the application.
+
+## D27. Files are read in a separate process
+
+- **Decision.** The worker starts a child process for each file. It gets 60 seconds, 1 GB of memory, no passwords in its environment, and a volume that is read only. Limits: 1,000 pages, 3 million characters, 10,000 fragments, 200 MB unpacked, 200 characters per heading.
+- **Options.** Read the file inside the worker; run a separate container for each file.
+- **Why.** A PDF is untrusted input, and the libraries that read it are large. A file that hangs or eats the memory now ends with an error on that file, not with a dead worker. A Python thread cannot be stopped by a timeout, a process can.
+- **An empty environment was not enough.** The child runs as the same user, so it could read the worker's passwords from `/proc/<pid>/environ`. The worker now forbids that with `prctl(PR_SET_DUMPABLE, 0)`; in the container the child gets `PermissionError`.
+- **Why headings and fragments have limits.** Every fragment repeats the headings above it. A 110 KB file with one huge heading took the worker to 956 MB. After the limit, a similar file peaked at 93 MB.
+- **Downsides.** About 0.2 seconds per file, almost all of it the start of the process (measured in the container). The child process still has network access and could read the other files in the volume. The memory limit works on Linux, not on macOS.
+
+## D28. No table of processed events yet
+
+- **Decision.** Processing a file twice gives the same result: the row is locked, all fragments are replaced in one transaction, and an event for a finished or deleted file does nothing. The only exception is a file that the scheduler gave up on (D29): its late event is handled as usual. `processed_events` from the plan is not created.
+- **Options.** Store the id of every handled event.
+- **Why.** The table would protect against a repeat, but here a repeat is harmless. It becomes necessary when an action cannot be undone, such as a message in Telegram or a deal in the CRM, so it moves to stage 6.
+- **Downsides.** A repeat costs the time of reading the file again.
+
+## D29. The scheduler looks for stuck files
+
+- **Decision.** Once a minute: a file that has been processing for over 30 minutes becomes failed, and the teacher can retry it. A file that has been waiting for over 20 minutes gets a new event.
+- **Options.** Trust the queue.
+- **Why.** The queue and the database are two systems. If the broker loses its disk, or a worker is killed on its last attempt, nothing else would ever change the status, and the teacher would wait forever. A database outage longer than all five attempts has the same effect: the message goes to the dead letters, and the status stays "queued".
+- **Downsides.** Both times are guesses. An extra event is possible, D28 makes it safe.
+
+## D30. Vectors move to stage 3
+
+- **Decision.** Stage 2 stores text fragments with their headings and pages. The vector column, the `bge-m3` model and the full-text index arrive together with the search.
+- **Options.** Compute vectors now, as the plan said.
+- **Why.** Nothing reads them yet, so an error in them would go unnoticed. The model is a 1.2 GB download, and that needs a separate approval.
+- **Downsides.** Files uploaded now will have to be processed again in stage 3.
+
+## D31. What was left out of the plan for courses
+
+- **Decision.** No `slug`, no enrolment status, no index version yet. Lessons cannot be reordered or deleted, only hidden. Students do not see the files, only lesson texts.
+- **Why.** Nothing uses these fields. The index version comes in stage 3 with the cache that needs it.
+- **Added beyond the plan.** `GET /courses/{id}/people` and a search in the list of users: without them an administrator cannot enrol anyone from the interface.
+- **Downsides.** A lesson created by mistake stays in the list as a draft.
+
+## D32. The type check in the API does not open archives
+
+- **Decision.** The API looks for the name `word/document` in the bytes of a DOCX and does not read the list of files. Text is checked in pieces of 64 KB. The worker opens the file properly later.
+- **Options.** `zipfile` in the API; no check of the content before the queue.
+- **Why.** A 20 MB archive can list 400,000 files. Ten such uploads at once took the API to 1,318 MB and slowed the health check to 1.06 seconds. Now the same test peaks at 285 MB and 0.02 seconds.
+- **Downsides.** An archive that only contains these bytes passes the check. The worker then marks it as a broken file.

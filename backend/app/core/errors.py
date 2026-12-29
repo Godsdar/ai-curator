@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,11 @@ def install_error_handlers(app: FastAPI) -> None:
 
     for unavailable in UNAVAILABLE:
         app.add_exception_handler(unavailable, handle_unavailable)
+
+    @app.exception_handler(ClientDisconnect)
+    async def handle_disconnect(_: Request, exc: ClientDisconnect) -> JSONResponse:
+        # Nobody will read the answer. It only keeps an interrupted upload out of the error log.
+        return JSONResponse(error_body("disconnected", "Соединение прервано"), 400)
 
     @app.exception_handler(HTTPException)
     async def handle_http_error(_: Request, exc: HTTPException) -> JSONResponse:

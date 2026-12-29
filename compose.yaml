@@ -7,6 +7,11 @@ x-backend-env: &backend-env
   APP_REDIS_URL: redis://redis:6379/0
   APP_ALLOWED_ORIGINS: '["${PUBLIC_ORIGIN:?is not set, run "make env"}"]'
   APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-true}
+  APP_STORAGE_DIR: /data/materials
+
+# The API does not get this address: it writes events to the database, not to the broker.
+x-queue-env: &queue-env
+  APP_RABBITMQ_URL: amqp://curator:${RABBITMQ_PASSWORD:?is not set, run "make env"}@rabbitmq:5672/
 
 services:
   postgres:
@@ -37,6 +42,22 @@ services:
       retries: 15
     restart: unless-stopped
 
+  rabbitmq:
+    image: rabbitmq:4.4.2-alpine
+    # The data folder is named after the host, so a constant name keeps the queues.
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: curator
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?is not set, run "make env"}
+    volumes:
+      - rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+    restart: unless-stopped
+
   migrate:
     build: ./backend
     image: ai-curator-backend
@@ -49,6 +70,8 @@ services:
     image: ai-curator-backend
     pull_policy: never
     environment: *backend-env
+    volumes:
+      - materials:/data/materials
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -59,6 +82,35 @@ services:
       retries: 3
       start_period: 60s
       start_interval: 1s
+    restart: unless-stopped
+
+  worker:
+    image: ai-curator-backend
+    pull_policy: never
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: [*backend-env, *queue-env]
+    volumes:
+      # Read only: the worker opens files from outside and has no reason to change them.
+      - materials:/data/materials:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+    # The reader process has its own limit of 1 GB, this one covers both.
+    mem_limit: 1536m
+    # Longer than the time limit for one file, so that stopping does not waste an attempt.
+    stop_grace_period: 70s
+    restart: unless-stopped
+
+  scheduler:
+    image: ai-curator-backend
+    pull_policy: never
+    command: ["python", "-m", "app.scheduler"]
+    environment:
+      <<: [*backend-env, *queue-env]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
     restart: unless-stopped
 
   web:
@@ -82,9 +134,13 @@ services:
     environment:
       <<: *backend-env
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    volumes:
+      - materials:/data/materials
     command: ["python", "-m", "app.cli", "seed-demo"]
     depends_on:
       migrate: { condition: service_completed_successfully }
 
 volumes:
   postgres:
+  rabbitmq:
+  materials:

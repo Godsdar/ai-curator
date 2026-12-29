@@ -10,10 +10,9 @@ from pydantic import (
     Field,
     SecretStr,
     StringConstraints,
-    field_validator,
 )
-from pydantic_core import PydanticCustomError
 
+from app.core.schemas import Patch, Request
 from app.core.text import human_name, storable
 from app.users.models import Role
 
@@ -55,29 +54,15 @@ class UserPage(BaseModel):
     total: int
 
 
-class UserCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class UserCreate(Request):
     email: Email
     full_name: FullName
     role: Role
     password: NewPassword
 
 
-class UserUpdate(BaseModel):
-    """Only the fields sent are changed. Explicit null is rejected: the database has none."""
-
-    model_config = ConfigDict(extra="forbid")
-
+class UserUpdate(Patch):
     full_name: FullName | None = None
     role: Role | None = None
     is_active: bool | None = None
     password: NewPassword | None = None
-
-    @field_validator("*", mode="before")
-    @classmethod
-    def reject_null(cls, value: object) -> object:
-        # Runs only for the fields that were sent.
-        if value is None:
-            raise PydanticCustomError("null_forbidden", "null is not allowed")
-        return value

@@ -1,4 +1,7 @@
-"""Tests run on real PostgreSQL and Redis in containers, with the schema from migrations."""
+"""Tests run on real PostgreSQL, Redis and RabbitMQ in containers.
+
+The schema comes from the migrations.
+"""
 
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -15,6 +18,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from app.core.config import Settings
 from app.core.db import Base
@@ -55,6 +60,15 @@ def redis_url() -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
+def rabbitmq_url() -> Iterator[str]:
+    """Starts only for the tests that need it: the broker is the slowest of the three."""
+    container = DockerContainer("rabbitmq:4.4.2-alpine").with_exposed_ports(5672)
+    with container.waiting_for(LogMessageWaitStrategy("Server startup complete")) as broker:
+        host, port = broker.get_container_host_ip(), broker.get_exposed_port(5672)
+        yield f"amqp://guest:guest@{host}:{port}/"
+
+
+@pytest.fixture(scope="session")
 def database_url(postgres: PostgresContainer) -> str:
     url: str = postgres.get_connection_url()
     command.upgrade(alembic_config(url), "head")
@@ -62,7 +76,9 @@ def database_url(postgres: PostgresContainer) -> str:
 
 
 @pytest.fixture(scope="session")
-def settings(database_url: str, redis_url: str) -> Settings:
+def settings(
+    database_url: str, redis_url: str, tmp_path_factory: pytest.TempPathFactory
+) -> Settings:
     return Settings.model_validate(
         {
             "env": "test",
@@ -70,6 +86,9 @@ def settings(database_url: str, redis_url: str) -> Settings:
             "redis_url": redis_url,
             "allowed_origins": [ORIGIN],
             "login_max_failures_per_ip": 20,
+            "storage_dir": tmp_path_factory.mktemp("materials"),
+            "max_upload_bytes": 1024 * 1024,
+            "material_timeout_seconds": 20,
         }
     )
 
